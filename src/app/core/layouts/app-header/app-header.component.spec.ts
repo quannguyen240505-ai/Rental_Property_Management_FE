@@ -71,6 +71,15 @@ describe("AppHeaderComponent", () => {
     expect(root.querySelector('a[href="/notifications"]')).not.toBeNull();
   });
 
+  it("shows viewing history navigation only for CUSTOMER and TENANT", () => {
+    const root: HTMLElement = fixture.nativeElement;
+    for (const candidate of ["CUSTOMER", "TENANT", "OWNER", "STAFF"]) {
+      role.set(candidate); fixture.detectChanges();
+      const link = root.querySelector('.rp-header__desktop-link[href="/viewings/my"]');
+      expect(!!link).toBe(candidate === "CUSTOMER" || candidate === "TENANT");
+    }
+  });
+
   it("hides notification badge when unread count is zero", () => {
     expect(fixture.nativeElement.querySelector(".rp-header__badge")).toBeNull();
   });

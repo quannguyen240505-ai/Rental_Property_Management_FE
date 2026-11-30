@@ -70,6 +70,11 @@
         [attr.aria-current]="isActive('/profile') ? 'page' : null" (click)="closeMenu()">Hồ sơ</a>
       }
 
+      @if (auth.role() === "CUSTOMER" || auth.role() === "TENANT") {
+      <a class="rp-header__desktop-link" routerLink="/viewings/my" [class.is-current]="isActive('/viewings')"
+        [attr.aria-current]="isActive('/viewings/my') ? 'page' : null" (click)="closeMenu()">Lịch xem phòng</a>
+      }
+
       <a class="rp-header__bell" routerLink="/notifications" [class.is-current]="isActive('/notifications')"
         [attr.aria-current]="isActive('/notifications') ? 'page' : null" [attr.aria-label]="
             notifications.unreadCount()
@@ -152,6 +157,10 @@
 
           @if (auth.role() === "CUSTOMER") {
           <a routerLink="/rooms" (click)="closeMenu()">Tìm phòng</a>
+          }
+
+          @if (auth.role() === "CUSTOMER" || auth.role() === "TENANT") {
+          <a routerLink="/viewings/my" (click)="closeMenu()">Lịch xem phòng</a>
           }
 
           <a routerLink="/profile" (click)="closeMenu()">

@@ -42,15 +42,17 @@ describe('PublicRoomsComponent', () => {
   let component: PublicRoomsComponent;
   let fixture: ComponentFixture<PublicRoomsComponent>;
   const token = signal<string | null>(null);
+  const role = signal<string | null>(null);
   let http: HttpTestingController;
 
   beforeEach(() => {
     token.set(null);
+    role.set(null);
     TestBed.configureTestingModule({
       imports: [PublicRoomsComponent],
       providers: [
         provideRouter([]),
-        { provide: AuthService, useValue: { token } },
+        { provide: AuthService, useValue: { token, role } },
         provideHttpClient(),
         provideHttpClientTesting()
       ]
@@ -164,6 +166,20 @@ describe('PublicRoomsComponent', () => {
     fixture.detectChanges();
     expect(root.querySelector('.topbar a[href="/login"]')).not.toBeNull();
     expect(root.querySelector('.topbar a[href="/register"]')).not.toBeNull();
+  });
+
+  it('shows a booking link only for permitted authenticated roles', () => {
+    loadRooms();
+    token.set('test-token');
+    const root: HTMLElement = fixture.nativeElement;
+    for (const candidate of ['CUSTOMER', 'TENANT']) {
+      role.set(candidate); fixture.detectChanges();
+      expect(root.querySelector('a[href="/viewings/new/1"]')).not.toBeNull();
+    }
+    for (const candidate of ['OWNER', 'STAFF']) {
+      role.set(candidate); fixture.detectChanges();
+      expect(root.querySelector('a[href="/viewings/new/1"]')).toBeNull();
+    }
   });
 
   it('redirects the homepage to public rooms', () => {
