@@ -80,6 +80,20 @@ describe("AppHeaderComponent", () => {
     }
   });
 
+  it("shows management navigation only for OWNER and STAFF, including account menu", () => {
+    const root: HTMLElement = fixture.nativeElement;
+    for (const candidate of ["CUSTOMER", "TENANT", "OWNER", "STAFF"]) {
+      role.set(candidate); fixture.detectChanges();
+      const allowed = candidate === "OWNER" || candidate === "STAFF";
+      expect(!!root.querySelector('.rp-header__desktop-link[href="/viewings/manage"]')).toBe(allowed);
+      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+      fixture.detectChanges();
+      expect(!!root.querySelector('#rp-account-menu a[href="/viewings/manage"]')).toBe(allowed);
+      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+      fixture.detectChanges();
+    }
+  });
+
   it("hides notification badge when unread count is zero", () => {
     expect(fixture.nativeElement.querySelector(".rp-header__badge")).toBeNull();
   });

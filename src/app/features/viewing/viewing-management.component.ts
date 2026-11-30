@@ -1,0 +1,100 @@
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { catchError, finalize, forkJoin, of } from 'rxjs';
+import { AuthService } from '../../core/auth/auth.service';
+import { ProfileService } from '../users/profile/profile.service';
+import { PropertyService } from '../properties/property.service';
+import { PropertyItem } from '../properties/property.model';
+import { Viewing, ViewingRoom, ViewingStatus, VIEWING_LABELS, vietnamNow, viewingError } from './viewing.model';
+import { ViewingService } from './viewing.service';
+import { ViewingManagementService, ViewingResult } from './viewing-management.service';
+
+type Filter = 'ALL' | ViewingStatus;
+@Component({
+  selector: 'app-viewing-management', standalone: true,
+  templateUrl: './viewing-management.component.html',
+  styleUrls: ['./viewing.css', './viewing-management.component.css'],
+})
+export class ViewingManagementComponent {
+  private readonly api = inject(ViewingManagementService);
+  private readonly auth = inject(AuthService);
+  private readonly profile = inject(ProfileService);
+  private readonly properties = inject(PropertyService);
+  private readonly publicApi = inject(ViewingService);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly role = this.auth.role;
+  readonly actorId = signal<string | null>(null);
+  readonly items = signal<Viewing[]>([]);
+  readonly rooms = signal<ViewingRoom[]>([]);
+  readonly propertyItems = signal<PropertyItem[]>([]);
+  readonly loading = signal(false);
+  readonly busy = signal<string | null>(null);
+  readonly error = signal('');
+  readonly message = signal('');
+  readonly filter = signal<Filter>('ALL');
+  readonly propertyFilter = signal('');
+  readonly editor = signal<string | null>(null);
+  readonly notes = signal('');
+  readonly labels = VIEWING_LABELS;
+  readonly filters: Filter[] = ['ALL', 'REQUESTED', 'CONFIRMED', 'COMPLETED', 'NO_SHOW', 'CANCELLED'];
+  readonly filtered = computed(() => this.items().filter(v =>
+    (this.filter() === 'ALL' || v.status === this.filter()) &&
+    (!this.propertyFilter() || v.propertyId === this.propertyFilter())));
+  constructor() { this.load(); }
+  load(): void {
+    if (this.loading() || this.busy()) return;
+    this.loading.set(true); this.error.set(''); this.message.set(''); this.editor.set(null);
+    this.actorId.set(null); this.items.set([]); this.rooms.set([]); this.propertyItems.set([]);
+    forkJoin({
+      items: this.api.list(),
+      profile: this.profile.getProfile().pipe(catchError(() => of(null))),
+      properties: this.properties.list().pipe(catchError(() => of([]))),
+      rooms: this.publicApi.publicRooms().pipe(catchError(() => of([]))),
+    }).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false)))
+      .subscribe({ next: data => {
+        this.items.set(data.items); this.actorId.set(data.profile?.id ?? null);
+        this.propertyItems.set(data.properties); this.rooms.set(data.rooms);
+        if (!data.properties.some(p => p.id === this.propertyFilter())) this.propertyFilter.set('');
+      }, error: err => this.error.set(viewingError(err)) });
+  }
+  filterLabel(status: Filter): string { return status === 'ALL' ? 'Tất cả' : this.labels[status]; }
+  count(status: Filter): number { return this.items().filter(v => status === 'ALL' || v.status === status).length; }
+  propertyName(item: Viewing): string {
+    return this.propertyItems().find(p => p.id === item.propertyId)?.name ||
+      this.rooms().find(r => r.id === item.roomId)?.propertyName || 'Khu trọ ' + item.propertyId.slice(0, 8);
+  }
+  roomName(item: Viewing): string {
+    const r = this.rooms().find(room => room.id === item.roomId);
+    return r?.title || r?.code || 'Phòng ' + item.roomId.slice(0, 8);
+  }
+  displayTime(value: string): string { return value.slice(0, 16).replace('T', ' '); }
+  canClaim(item: Viewing): boolean {
+    return (this.role() === 'OWNER' || this.role() === 'STAFF') && item.status === 'REQUESTED' && item.startAt > vietnamNow();
+  }
+  canFinish(item: Viewing): boolean {
+    return item.status === 'CONFIRMED' && (this.role() === 'OWNER' ||
+      (this.role() === 'STAFF' && !!this.actorId() && item.staffId === this.actorId()));
+  }
+  openResult(item: Viewing): void {
+    if (this.loading() || this.busy() || !this.canFinish(item)) return;
+    this.editor.set(item.id); this.notes.set(''); this.error.set(''); this.message.set('');
+  }
+  claim(item: Viewing): void {
+    if (this.loading() || this.busy() || !this.canClaim(item)) return;
+    this.editor.set(null); this.busy.set(item.id); this.error.set(''); this.message.set('');
+    this.api.claim(item.id).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(null)))
+      .subscribe({ next: updated => this.apply(updated, 'Đã tiếp nhận lịch xem phòng.'), error: err => this.error.set(viewingError(err)) });
+  }
+  finish(item: Viewing, result: ViewingResult): void {
+    if (this.loading() || this.busy() || !this.canFinish(item) || this.editor() !== item.id) return;
+    if (this.notes().length > 1000) { this.error.set('Ghi chú tối đa 1000 ký tự.'); return; }
+    this.busy.set(item.id); this.error.set(''); this.message.set('');
+    this.api.finish(item.id, result, this.notes().trim())
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(null)))
+      .subscribe({ next: updated => this.apply(updated, 'Đã cập nhật kết quả xem phòng.'), error: err => this.error.set(viewingError(err)) });
+  }
+  private apply(updated: Viewing, message: string): void {
+    this.items.update(items => items.map(v => v.id === updated.id ? updated : v));
+    this.editor.set(null); this.notes.set(''); this.message.set(message);
+  }
+}
