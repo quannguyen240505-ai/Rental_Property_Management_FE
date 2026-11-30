@@ -1,190 +1,251 @@
 <section class="contract-detail-page">
-    <header class="page-header">
-        <div>
-            <h1>Chi tiết hợp đồng thuê</h1>
-            <p>Thông tin chi tiết của hợp đồng thuê phòng</p>
-        </div>
-
-        <a routerLink="/owner/contracts" class="back-btn">
-            Quay lại danh sách
-        </a>
-    </header>
-
-    @if (loading()) {
-    <div class="message">Đang tải thông tin hợp đồng...</div>
-    } @else if (errorMessage()) {
-    <div class="message error">{{ errorMessage() }}</div>
-    } @else if (contract(); as item) {
-
-    <!-- 1. THÔNG TIN HỢP ĐỒNG -->
-    <div class="detail-card">
-        <div class="card-header">
-            <h2>Thông tin hợp đồng</h2>
-            <span class="status">{{ item.status }}</span>
-        </div>
-
-        <div class="detail-grid">
-            <div class="detail-item">
-                <label>Mã hợp đồng</label>
-                <span>{{ item.id }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Mã phòng</label>
-                <span>{{ item.roomId }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Mã người thuê</label>
-                <span>{{ item.tenantProfileId }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Trạng thái hợp đồng</label>
-                <span>{{ item.status }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Ngày bắt đầu</label>
-                <span>{{ item.startDate | date: 'dd/MM/yyyy' }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Ngày kết thúc</label>
-                <span>{{ item.endDate | date: 'dd/MM/yyyy' }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Tiền thuê</label>
-                <span>{{ item.rentAmount | number }} VNĐ</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Tiền cọc yêu cầu</label>
-                <span>{{ item.depositRequired | number }} VNĐ</span>
-            </div>
-        </div>
+  <header class="page-header">
+    <div>
+      <h1>Chi tiết hợp đồng thuê</h1>
+      <p>Thông tin chi tiết của hợp đồng thuê phòng</p>
     </div>
 
-    <!-- 2. THÔNG TIN TIỀN CỌC -->
-    <div class="detail-card deposit-card">
-        <h2>Thông tin tiền cọc</h2>
+    <a routerLink="/owner/contracts" class="back-btn"> Quay lại danh sách </a>
+  </header>
 
-        @if (depositLoading()) {
-        <p>Đang tải thông tin tiền cọc...</p>
-        } @else if (depositError()) {
-        <p class="error">{{ depositError() }}</p>
-        } @else if (depositSummary(); as deposit) {
-        <div class="detail-grid">
-            <div class="detail-item">
-                <label>Tiền cọc yêu cầu</label>
-                <span>{{ deposit.depositRequired | number }} VNĐ</span>
-            </div>
+  @if (loading()) {
+  <div class="message">Đang tải thông tin hợp đồng...</div>
+  } @else if (errorMessage()) {
+  <div class="message error">{{ errorMessage() }}</div>
+  } @else if (contract(); as item) {
 
-            <div class="detail-item">
-                <label>Tiền cọc đã áp dụng</label>
-                <span>{{ deposit.depositApplied | number }} VNĐ</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Tiền cọc còn thiếu</label>
-                <span>{{ deposit.depositRemaining | number }} VNĐ</span>
-            </div>
-        </div>
-        }
+  <!-- 1. THÔNG TIN HỢP ĐỒNG -->
+  <div class="detail-card">
+    <div class="card-header">
+      <h2>Thông tin hợp đồng</h2>
+      <span class="status">{{ item.status }}</span>
     </div>
 
-    <!-- 3. THAO TÁC HỢP ĐỒNG -->
-    @if (item.status === "DRAFT") {
-    <div class="contract-actions">
-        <h2>Thao tác hợp đồng</h2>
+    <div class="detail-grid">
+      <div class="detail-item">
+        <label>Mã hợp đồng</label>
+        <span>{{ item.id }}</span>
+      </div>
 
-        <p>
-            Hợp đồng đang ở trạng thái bản nháp.
-            Kiểm tra thông tin và tiền cọc trước khi kích hoạt.
-        </p>
+      <div class="detail-item">
+        <label>Mã phòng</label>
+        <span>{{ roomName() || 'Đang tải tên phòng…' }}</span>
+      </div>
 
-        @if (depositSummary(); as deposit) {
-        @if (deposit.depositRemaining > 0) {
-        <p class="deposit-warning">
-            Hợp đồng còn thiếu
-            {{ deposit.depositRemaining | number }} VNĐ tiền cọc.
-            Cần hoàn tất tiền cọc trước khi kích hoạt.
-        </p>
+      <div class="detail-item">
+        <label>Mã người thuê</label>
+        <span>{{ tenantName() || 'Đang tải tên người thuê…' }}</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Trạng thái hợp đồng</label>
+        <span>{{ item.status }}</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Ngày bắt đầu</label>
+        <span>{{ item.startDate | date: 'dd/MM/yyyy' }}</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Ngày kết thúc</label>
+        <span>{{ item.endDate | date: 'dd/MM/yyyy' }}</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Tiền thuê</label>
+        <span>{{ item.rentAmount | number }} VNĐ</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Tiền cọc yêu cầu</label>
+        <span>{{ item.depositRequired | number }} VNĐ</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. THÔNG TIN TIỀN CỌC -->
+  <div class="detail-card deposit-card">
+    <h2>Thông tin tiền cọc</h2>
+
+    @if (depositLoading()) {
+    <p>Đang tải thông tin tiền cọc...</p>
+    } @else if (depositError()) {
+    <p class="error">{{ depositError() }}</p>
+    } @else if (depositSummary(); as deposit) {
+    <div class="detail-grid">
+      <div class="detail-item">
+        <label>Tiền cọc yêu cầu</label>
+        <span>{{ deposit.depositRequired | number }} VNĐ</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Tiền cọc đã áp dụng</label>
+        <span>{{ deposit.depositApplied | number }} VNĐ</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Tiền cọc còn thiếu</label>
+        <span>{{ deposit.depositRemaining | number }} VNĐ</span>
+      </div>
+    </div>
+    }
+  </div>
+
+  @if(item.status==='DRAFT'){
+  <section class="detail-card">
+    <h2>Bổ sung tiền cọc từ phiếu thu</h2>
+    <p>
+      Chọn phiếu đã được OWNER xác minh của đúng phòng và người thuê. Tổng cọc
+      chỉ thay đổi sau khi Backend chấp nhận.
+    </p>
+    @if(receiptLoading()){
+    <p>Đang tìm phiếu thu…</p>
+    }
+    <label
+      >Phiếu thu đã xác minh<select
+        [(ngModel)]="selectedReceipt"
+        [disabled]="applying() || receiptLoading()"
+      >
+        <option value="">Chọn phiếu thu</option>
+        @for(r of availableReceipts();track r.id){
+        <option [value]="r.id">
+          {{r.receiptCode}} — {{money(r.amount)}} đ
+        </option>
         }
-        }
+      </select></label
+    >
+    <button
+      type="button"
+      class="activate-btn"
+      (click)="applyDeposit()"
+      [disabled]="!selectedReceipt || applying() || activating()"
+    >
+      {{applying()?'Đang áp dụng…':'Áp dụng tiền cọc'}}
+    </button>
+    <button
+      type="button"
+      (click)="loadReceipts()"
+      [disabled]="receiptLoading() || applying()"
+    >
+      Tải lại phiếu thu
+    </button>
+    <a routerLink="/payments/deposit-receipts">Thu và xác minh tiền cọc</a>
+    @if(!receiptLoading() && !availableReceipts().length){
+    <p>
+      Chưa có phiếu thu đã xác minh phù hợp. Thu cọc tại mục Phiếu thu tiền cọc
+      trước.
+    </p>
+    } @if(receiptError()){
+    <p role="alert" class="error">{{receiptError()}}</p>
+    } @if(receiptSuccess()){
+    <p role="status">{{receiptSuccess()}}</p>
+    }
+  </section>
+  }
+  <!-- 3. THAO TÁC HỢP ĐỒNG -->
+  @if (item.status === "DRAFT") {
+  <div class="contract-actions">
+    <h2>Thao tác hợp đồng</h2>
 
-        @if (activateError()) {
-        <p class="activate-error">
-            {{ activateError() }}
-        </p>
-        }
+    <p>
+      Hợp đồng đang ở trạng thái bản nháp. Kiểm tra thông tin và tiền cọc trước
+      khi kích hoạt.
+    </p>
 
-        <button type="button" class="activate-btn" [disabled]="
-            activating() ||
+    @if (depositSummary(); as deposit) { @if (deposit.depositRemaining > 0) {
+    <p class="deposit-warning">
+      Hợp đồng còn thiếu {{ deposit.depositRemaining | number }} VNĐ tiền cọc.
+      Cần hoàn tất tiền cọc trước khi kích hoạt.
+    </p>
+    } } @if (activateError()) {
+    <p class="activate-error">{{ activateError() }}</p>
+    }
+
+    <button
+      type="button"
+      class="activate-btn"
+      [disabled]="
+            activating() || applying() ||
             depositLoading() ||
             !depositSummary() ||
             depositSummary()!.depositRemaining > 0
-          " (click)="activateContract()">
-            {{ activating() ? "Đang kích hoạt..." : "Kích hoạt hợp đồng" }}
-        </button>
+          "
+      (click)="activateContract()"
+    >
+      {{ activating() ? "Đang kích hoạt..." : "Kích hoạt hợp đồng" }}
+    </button>
+  </div>
+  }
+
+  <!-- CHECKOUT / TRẢ PHÒNG -->
+  @if (item.status === "ACTIVE") {
+  <div class="contract-actions">
+    <h2>Trả phòng và quyết toán</h2>
+
+    <p>Nhập thông tin trả phòng để hoàn tất hợp đồng thuê.</p>
+
+    @if (depositSummary(); as deposit) {
+    <div class="checkout-summary">
+      <span>Tiền cọc đã áp dụng</span>
+      <strong>{{ deposit.depositApplied | number }} VNĐ</strong>
     </div>
     }
 
-    <!-- CHECKOUT / TRẢ PHÒNG -->
-    @if (item.status === "ACTIVE") {
-    <div class="contract-actions">
-        <h2>Trả phòng và quyết toán</h2>
+    <div class="checkout-form">
+      <div class="form-field">
+        <label for="checkout-date">Ngày trả phòng</label>
+        <input
+          id="checkout-date"
+          type="date"
+          [value]="checkoutDate()"
+          [min]="item.startDate"
+          (input)="checkoutDate.set($any($event.target).value)"
+        />
+      </div>
 
-        <p>
-            Nhập thông tin trả phòng để hoàn tất hợp đồng thuê.
-        </p>
+      <div class="form-field">
+        <label for="deduction-amount">Tiền khấu trừ (VNĐ)</label>
+        <input
+          id="deduction-amount"
+          name="deduction"
+          type="text"
+          inputmode="numeric"
+          vndMoney
+          [max]="depositSummary()?.depositApplied ?? 0"
+          [ngModel]="deductionAmount()"
+          (ngModelChange)="deductionAmount.set($event)"
+        />
+      </div>
 
-        @if (depositSummary(); as deposit) {
-        <div class="checkout-summary">
-            <span>Tiền cọc đã áp dụng</span>
-            <strong>{{ deposit.depositApplied | number }} VNĐ</strong>
-        </div>
-        }
+      <div class="form-field full-width">
+        <label for="checkout-notes">Ghi chú</label>
+        <textarea
+          id="checkout-notes"
+          rows="3"
+          maxlength="1000"
+          placeholder="Ví dụ: Khấu trừ chi phí sửa chữa..."
+          [value]="checkoutNotes()"
+          (input)="checkoutNotes.set($any($event.target).value)"
+        ></textarea>
+      </div>
+    </div>
 
-        <div class="checkout-form">
-            <div class="form-field">
-                <label for="checkout-date">Ngày trả phòng</label>
-                <input id="checkout-date" type="date" [value]="checkoutDate()" [min]="item.startDate"
-                    (input)="checkoutDate.set($any($event.target).value)" />
-            </div>
+    @if (depositSummary(); as deposit) {
+    <div class="refund-preview">
+      <span>Tiền hoàn cọc dự kiến</span>
+      <strong>
+        {{ deposit.depositApplied - deductionAmount() | number }} VNĐ
+      </strong>
+    </div>
+    } @if (checkoutError()) {
+    <p class="activate-error">{{ checkoutError() }}</p>
+    }
 
-            <div class="form-field">
-                <label for="deduction-amount">Tiền khấu trừ (VNĐ)</label>
-                <input id="deduction-amount" type="number" min="0" step="1"
-                    [max]="depositSummary()?.depositApplied ?? 0" [value]="deductionAmount()"
-                    (input)="deductionAmount.set(+$any($event.target).value)" />
-            </div>
-
-            <div class="form-field full-width">
-                <label for="checkout-notes">Ghi chú</label>
-                <textarea id="checkout-notes" rows="3" maxlength="1000"
-                    placeholder="Ví dụ: Khấu trừ chi phí sửa chữa..." [value]="checkoutNotes()"
-                    (input)="checkoutNotes.set($any($event.target).value)"></textarea>
-            </div>
-        </div>
-
-        @if (depositSummary(); as deposit) {
-        <div class="refund-preview">
-            <span>Tiền hoàn cọc dự kiến</span>
-            <strong>
-                {{
-                deposit.depositApplied - deductionAmount() | number
-                }} VNĐ
-            </strong>
-        </div>
-        }
-
-        @if (checkoutError()) {
-        <p class="activate-error">{{ checkoutError() }}</p>
-        }
-
-        <button type="button" class="activate-btn" [disabled]="
+    <button
+      type="button"
+      class="activate-btn"
+      [disabled]="
         checkingOut() ||
         depositLoading() ||
         !depositSummary() ||
@@ -192,64 +253,56 @@
         checkoutDate() < item.startDate ||
         deductionAmount() < 0 ||
         deductionAmount() > (depositSummary()?.depositApplied ?? 0)
-      " (click)="checkoutContract()">
-            {{ checkingOut() ? "Đang xử lý..." : "Xác nhận trả phòng" }}
-        </button>
+      "
+      (click)="checkoutContract()"
+    >
+      {{ checkingOut() ? "Đang xử lý..." : "Xác nhận trả phòng" }}
+    </button>
+  </div>
+  }
+
+  <!-- KẾT QUẢ QUYẾT TOÁN -->
+  @if (settlementLoading()) {
+  <div class="message settlement-message">Đang tải kết quả quyết toán...</div>
+  } @if (settlementError()) {
+  <div class="message error settlement-message">{{ settlementError() }}</div>
+  } @if (settlement(); as result) {
+  <div class="detail-card settlement-card">
+    <h2>Kết quả quyết toán</h2>
+
+    <div class="detail-grid">
+      <div class="detail-item">
+        <label>Ngày trả phòng</label>
+        <span>{{ result.checkoutDate | date: 'dd/MM/yyyy' }}</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Trạng thái hợp đồng</label>
+        <span>{{ result.contractStatus }}</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Tiền cọc đã áp dụng</label>
+        <span>{{ result.appliedDeposit | number }} VNĐ</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Tiền khấu trừ</label>
+        <span>{{ result.deductionAmount | number }} VNĐ</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Tiền hoàn cọc</label>
+        <span>{{ result.refundDue | number }} VNĐ</span>
+      </div>
+
+      <div class="detail-item">
+        <label>Ghi chú</label>
+        <span>{{ result.notes || "Không có" }}</span>
+      </div>
     </div>
-    }
-
-    <!-- KẾT QUẢ QUYẾT TOÁN -->
-    @if (settlementLoading()) {
-    <div class="message settlement-message">
-        Đang tải kết quả quyết toán...
-    </div>
-    }
-
-    @if (settlementError()) {
-    <div class="message error settlement-message">
-        {{ settlementError() }}
-    </div>
-    }
-    @if (settlement(); as result) {
-    <div class="detail-card settlement-card">
-        <h2>Kết quả quyết toán</h2>
-
-        <div class="detail-grid">
-            <div class="detail-item">
-                <label>Ngày trả phòng</label>
-                <span>{{ result.checkoutDate | date: 'dd/MM/yyyy' }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Trạng thái hợp đồng</label>
-                <span>{{ result.contractStatus }}</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Tiền cọc đã áp dụng</label>
-                <span>{{ result.appliedDeposit | number }} VNĐ</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Tiền khấu trừ</label>
-                <span>{{ result.deductionAmount | number }} VNĐ</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Tiền hoàn cọc</label>
-                <span>{{ result.refundDue | number }} VNĐ</span>
-            </div>
-
-            <div class="detail-item">
-                <label>Ghi chú</label>
-                <span>{{ result.notes || "Không có" }}</span>
-            </div>
-        </div>
-    </div>
-    }
-
-    @if (checkoutSuccess()) {
-    <p class="checkout-success">{{ checkoutSuccess() }}</p>
-    }
-    }
+  </div>
+  } @if (checkoutSuccess()) {
+  <p class="checkout-success">{{ checkoutSuccess() }}</p>
+  } }
 </section>

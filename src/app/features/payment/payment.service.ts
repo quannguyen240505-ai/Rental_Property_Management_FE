@@ -1,5 +1,5 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { HttpClient } from "@angular/common/http";
+import { Injectable, inject } from "@angular/core";
 
 export interface DepositReceipt {
   id: string;
@@ -10,7 +10,7 @@ export interface DepositReceipt {
   roomId: string;
   customerId: string;
   amount: number;
-  paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  paymentMethod: "CASH" | "BANK_TRANSFER";
   status: string;
 }
 export interface RentalEligibility {
@@ -29,19 +29,29 @@ export interface RentalEligibility {
 export interface CreateReceipt {
   holdId: string;
   amount: number;
-  paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  paymentMethod: "CASH" | "BANK_TRANSFER";
   evidenceUrl: string | null;
 }
-@Injectable({ providedIn: 'root' })
+@Injectable({ providedIn: "root" })
 export class PaymentService {
   private readonly http = inject(HttpClient);
+  byHold(holdId: string) {
+    return this.http.get<DepositReceipt[]>("/api/deposit-receipts", {
+      params: { holdId },
+    });
+  }
   create(body: CreateReceipt) {
-    return this.http.post<DepositReceipt>('/api/deposit-receipts', body);
+    return this.http.post<DepositReceipt>("/api/deposit-receipts", body);
   }
   verify(id: string) {
-    return this.http.post<DepositReceipt>(`/api/deposit-receipts/${encodeURIComponent(id)}/verify`, {});
+    return this.http.post<DepositReceipt>(
+      `/api/deposit-receipts/${encodeURIComponent(id)}/verify`,
+      {},
+    );
   }
   eligibility(id: string) {
-    return this.http.get<RentalEligibility>(`/api/deposit-receipts/${encodeURIComponent(id)}/rental-eligibility`);
+    return this.http.get<RentalEligibility>(
+      `/api/deposit-receipts/${encodeURIComponent(id)}/rental-eligibility`,
+    );
   }
 }
