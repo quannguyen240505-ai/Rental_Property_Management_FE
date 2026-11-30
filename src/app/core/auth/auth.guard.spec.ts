@@ -53,10 +53,24 @@ describe("Auth route guards", () => {
     expect(destination(guestGuard)).toBe("/owner");
   });
 
-  it("guestGuard điều hướng CUSTOMER đã đăng nhập đến /profile", () => {
+  it("guestGuard điều hướng CUSTOMER đã đăng nhập đến /rooms", () => {
     authStub.isAuthenticated.mockReturnValue(true);
     authStub.role.set("CUSTOMER");
-    expect(destination(guestGuard)).toBe("/profile");
+    expect(destination(guestGuard)).toBe("/rooms");
+  });
+
+  it.each([["STAFF", "/profile"], ["TENANT", "/tenant"]])(
+    "guestGuard giữ điều hướng của %s", (role, path) => {
+      authStub.isAuthenticated.mockReturnValue(true);
+      authStub.role.set(role);
+      expect(destination(guestGuard)).toBe(path);
+    },
+  );
+
+  it("ownerGuard vẫn từ chối CUSTOMER", () => {
+    authStub.isAuthenticated.mockReturnValue(true);
+    authStub.role.set("CUSTOMER");
+    expect(destination(ownerGuard)).toBe("/profile");
   });
 
   it("ownerGuard không cho khách chưa đăng nhập vào /owner", () => {

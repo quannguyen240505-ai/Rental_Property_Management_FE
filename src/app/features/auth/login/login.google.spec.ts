@@ -42,7 +42,7 @@ describe("LoginComponent - Google Sign-In", () => {
 
   afterEach(() => TestBed.resetTestingModule());
 
-  it("Google CUSTOMER dang nhap thanh cong va chuyen den /profile", () => {
+  it("Google CUSTOMER dang nhap thanh cong va chuyen den /rooms", () => {
     googleLogin.mockReturnValue(of(response));
 
     component.handleGoogleCredential("valid-google-id-token");
@@ -50,7 +50,7 @@ describe("LoginComponent - Google Sign-In", () => {
     expect(googleLogin).toHaveBeenCalledExactlyOnceWith(
       "valid-google-id-token",
     );
-    expect(navigateByUrl).toHaveBeenCalledWith("/profile", {
+    expect(navigateByUrl).toHaveBeenCalledWith("/rooms", {
       replaceUrl: true,
     });
     expect(component.loading()).toBe(false);
@@ -66,6 +66,14 @@ describe("LoginComponent - Google Sign-In", () => {
       replaceUrl: true,
     });
   });
+
+  it.each([["STAFF", "/profile"], ["TENANT", "/tenant"]])(
+    "Google %s keeps existing destination", (role, path) => {
+      googleLogin.mockReturnValue(of({ ...response, role }));
+      component.handleGoogleCredential("google-token");
+      expect(navigateByUrl).toHaveBeenCalledWith(path, { replaceUrl: true });
+    },
+  );
 
   it("409 ACCOUNT_LINK_REQUIRED huong dan dang nhap mat khau de lien ket", () => {
     googleLogin.mockReturnValue(

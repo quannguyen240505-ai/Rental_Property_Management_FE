@@ -10,9 +10,12 @@ describe("roleHome", () => {
     expect(roleHome("TENANT")).toBe("/tenant");
   });
 
+  it("đưa CUSTOMER về trang tìm phòng", () => {
+    expect(roleHome("CUSTOMER")).toBe("/rooms");
+  });
+
   it("giữ các vai trò chưa có dashboard ở trang hồ sơ", () => {
     expect(roleHome("STAFF")).toBe("/profile");
-    expect(roleHome("CUSTOMER")).toBe("/profile");
     expect(roleHome(null)).toBe("/profile");
   });
 });

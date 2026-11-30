@@ -1,4 +1,6 @@
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { AuthService } from '../../core/auth/auth.service';
 import { provideHttpClient } from '@angular/common/http';
 import {
   HttpTestingController,
@@ -38,22 +40,25 @@ const rooms = [
 
 describe('PublicRoomsComponent', () => {
   let component: PublicRoomsComponent;
+  let fixture: ComponentFixture<PublicRoomsComponent>;
+  const token = signal<string | null>(null);
   let http: HttpTestingController;
 
   beforeEach(() => {
+    token.set(null);
     TestBed.configureTestingModule({
       imports: [PublicRoomsComponent],
       providers: [
         provideRouter([]),
+        { provide: AuthService, useValue: { token } },
         provideHttpClient(),
         provideHttpClientTesting()
       ]
     });
 
     http = TestBed.inject(HttpTestingController);
-    component = TestBed.createComponent(
-      PublicRoomsComponent
-    ).componentInstance;
+    fixture = TestBed.createComponent(PublicRoomsComponent);
+    component = fixture.componentInstance;
   });
 
   afterEach(() => http.verify());
@@ -129,6 +134,36 @@ describe('PublicRoomsComponent', () => {
 
     expect(component.error()).toBe(false);
     expect(component.rooms().length).toBe(2);
+  });
+
+  it('shows guest header and authentication links before login', () => {
+    loadRooms();
+    component.toggle('1');
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.topbar')).not.toBeNull();
+    expect(root.querySelector('.topbar a[href="/login"]')).not.toBeNull();
+    expect(root.querySelector('.topbar a[href="/register"]')).not.toBeNull();
+    expect(root.querySelector('.details a[href="/login"]')).not.toBeNull();
+    expect(root.querySelector('.bottom a[href="/login"]')).not.toBeNull();
+  });
+
+  it('hides every guest authentication link with an active session', () => {
+    loadRooms();
+    component.toggle('1');
+    token.set('test-token');
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.topbar')).toBeNull();
+    expect(root.querySelector('a[href="/login"]')).toBeNull();
+    expect(root.querySelector('a[href="/register"]')).toBeNull();
+    expect(root.querySelector('.bottom')).toBeNull();
+    expect(root.querySelector('.details a[href^="tel:"]')).not.toBeNull();
+    expect(root.querySelectorAll('.room').length).toBe(2);
+    token.set(null);
+    fixture.detectChanges();
+    expect(root.querySelector('.topbar a[href="/login"]')).not.toBeNull();
+    expect(root.querySelector('.topbar a[href="/register"]')).not.toBeNull();
   });
 
   it('redirects the homepage to public rooms', () => {
