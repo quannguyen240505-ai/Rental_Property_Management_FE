@@ -49,13 +49,21 @@ describe("LoginComponent (component logic)", () => {
     expect(component.loading()).toBe(false);
   });
 
-  it("CUSTOMER đăng nhập thành công chuyển tới /profile", () => {
+  it("CUSTOMER đăng nhập thành công chuyển tới /rooms", () => {
     login.mockReturnValue(of({ role: "CUSTOMER" }));
     component.submit("customer", "Password12345");
-    expect(navigateByUrl).toHaveBeenCalledWith("/profile", {
+    expect(navigateByUrl).toHaveBeenCalledWith("/rooms", {
       replaceUrl: true,
     });
   });
+
+  it.each([["STAFF", "/profile"], ["TENANT", "/tenant"]])(
+    "đăng nhập %s giữ đúng điều hướng", (role, path) => {
+      login.mockReturnValue(of({ role }));
+      component.submit("user", "Password12345");
+      expect(navigateByUrl).toHaveBeenCalledWith(path, { replaceUrl: true });
+    },
+  );
 
   it("401 hiển thị lỗi thông tin đăng nhập mà không chuyển trang", () => {
     login.mockReturnValue(

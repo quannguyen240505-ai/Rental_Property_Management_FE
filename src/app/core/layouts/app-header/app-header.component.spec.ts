@@ -9,16 +9,20 @@ import { AppHeaderComponent } from "./app-header.component";
 describe("AppHeaderComponent", () => {
   let fixture: ComponentFixture<AppHeaderComponent>;
   let unreadCount: WritableSignal<number>;
+  const token = signal<string | null>("test-token");
+  const role = signal<string | null>("TENANT");
 
   beforeEach(async () => {
     unreadCount = signal(0);
+    token.set("test-token");
+    role.set("TENANT");
     await TestBed.configureTestingModule({
       imports: [AppHeaderComponent],
       providers: [
         provideRouter([]),
         {
           provide: AuthService,
-          useValue: { token: signal("test-token"), role: signal("TENANT") },
+          useValue: { token, role },
         },
         { provide: NotificationService, useValue: { unreadCount } },
       ],
@@ -26,6 +30,45 @@ describe("AppHeaderComponent", () => {
 
     fixture = TestBed.createComponent(AppHeaderComponent);
     fixture.detectChanges();
+  });
+
+  it("shows CUSTOMER navigation and preserves account actions", () => {
+    role.set("CUSTOMER");
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const find = (path: string) => root.querySelector(`a[href="${path}"]`);
+    expect(fixture.componentInstance.homeUrl()).toBe("/rooms");
+    expect(root.querySelector('.rp-header__desktop-link[href="/rooms"]')?.textContent?.trim()).toBe("Tìm phòng");
+    expect(root.querySelector('.rp-header__desktop-link[href="/profile"]')?.textContent?.trim()).toBe("Hồ sơ");
+    expect(find("/notifications")).not.toBeNull();
+    expect(find("/owner")).toBeNull();
+    expect(find("/tenant")).toBeNull();
+    expect(find("/payments/deposit-receipts")).toBeNull();
+    expect(find("/login")).toBeNull();
+    expect(find("/register")).toBeNull();
+    root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('#rp-account-menu a[href="/rooms"]')).not.toBeNull();
+    expect(root.querySelector('#rp-account-menu a[href="/profile"]')).not.toBeNull();
+    expect(find("/change-password")).not.toBeNull();
+    let logoutCount = 0;
+    fixture.componentInstance.logoutRequested.subscribe(() => logoutCount++);
+    root.querySelector<HTMLButtonElement>(".rp-header__logout")!.click();
+    expect(logoutCount).toBe(1);
+  });
+
+  it.each([
+    ["OWNER", "/owner", "/owner/rooms"],
+    ["STAFF", "/profile", "/payments/deposit-receipts"],
+    ["TENANT", "/tenant", "/tenant"],
+  ])("keeps navigation for %s", (candidate, home, link) => {
+    role.set(candidate);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(fixture.componentInstance.homeUrl()).toBe(home);
+    expect(root.querySelector(`a[href="${link}"]`)).not.toBeNull();
+    expect(root.querySelector('.rp-header__desktop-link[href="/rooms"]')).toBeNull();
+    expect(root.querySelector('a[href="/notifications"]')).not.toBeNull();
   });
 
   it("hides notification badge when unread count is zero", () => {

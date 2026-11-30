@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
 
 interface PublicRoom {
   id: string; propertyId: string; code: string; title: string;
@@ -13,6 +14,7 @@ interface PublicRoom {
   standalone: true,
   imports: [RouterLink],
   template: `
+    @if (!auth.token()) {
     <header class="topbar">
       <div class="shell top-inner">
         <a class="brand" routerLink="/rooms" aria-label="Trang chủ Rental Property">
@@ -22,6 +24,7 @@ interface PublicRoom {
         <nav><a href="#room-list">Tìm phòng</a><a routerLink="/login">Đăng nhập</a><a class="primary" routerLink="/register">Đăng ký</a></nav>
       </div>
     </header>
+    }
     <div class="shell">
       <section class="hero">
         <div class="hero-copy">
@@ -78,7 +81,9 @@ interface PublicRoom {
                     <div class="details">
                       <p>Mã phòng: <strong>{{ room.code }}</strong></p>
                       @if (room.contactPhone) { <a class="outline" [href]="'tel:' + room.contactPhone">Liên hệ: {{ room.contactPhone }}</a> }
-                      <a class="primary" routerLink="/login">Đăng nhập để tiếp tục</a>
+                      @if (!auth.token()) {
+                        <a class="primary" routerLink="/login">Đăng nhập để tiếp tục</a>
+                      }
                     </div>
                   }
                 </div>
@@ -87,7 +92,9 @@ interface PublicRoom {
           </div>
         }
       </section>
+      @if (!auth.token()) {
       <section class="bottom"><div><h2>Bạn đã có tài khoản?</h2><p>Đăng nhập để sử dụng các chức năng của hệ thống.</p></div><a class="primary" routerLink="/login">Đăng nhập ngay →</a></section>
+      }
     </div>
     <footer>Rental Property · Hệ thống quản lý và cho thuê phòng trọ</footer>
   `,
@@ -97,6 +104,7 @@ interface PublicRoom {
 })
 export class PublicRoomsComponent {
   private readonly http = inject(HttpClient);
+  readonly auth = inject(AuthService);
   readonly rooms = signal<PublicRoom[]>([]);
   readonly loading = signal(true);
   readonly error = signal(false);

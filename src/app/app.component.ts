@@ -12,7 +12,7 @@ import { NotificationService } from "./features/notifications/notification.servi
   standalone: true,
   imports: [RouterOutlet, AppHeaderComponent],
   template: `
-    @if (!isLoginPage() && !isPublicPage()) {
+    @if (showHeader()) {
       <app-header (logoutRequested)="logout()" />
     }
     <main
@@ -76,6 +76,11 @@ export class AppComponent {
   isPublicPage(): boolean {
     const path = this.currentUrl().split('?')[0].split('#')[0];
     return path === '/rooms' || path.startsWith('/rooms/');
+  }
+
+  /** Public landing keeps its guest header only until a session exists. */
+  showHeader(): boolean {
+    return !this.isLoginPage() && (!this.isPublicPage() || !!this.auth.token());
   }
 
   isFullWidthPage(): boolean {

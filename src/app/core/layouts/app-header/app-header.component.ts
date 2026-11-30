@@ -43,7 +43,7 @@ export class AppHeaderComponent {
   }
 
   isActive(path: string): boolean {
-    const current = this.currentUrl().split("?")[0];
+    const current = this.currentUrl().split(/[?#]/)[0];
     return current === path || current.startsWith(`${path}/`);
   }
 
