@@ -21,8 +21,9 @@ export const routes: Routes = [
   {
     path: "rooms",
     loadComponent: () =>
-      import("./features/public-rooms/public-rooms.component")
-        .then(m => m.PublicRoomsComponent),
+      import("./features/public-rooms/public-rooms.component").then(
+        (m) => m.PublicRoomsComponent,
+      ),
   },
   {
     path: "",
@@ -48,13 +49,28 @@ export const routes: Routes = [
   {
     path: "payments/deposit-receipts",
     canActivate: [paymentGuard],
-    loadComponent: () => import("./features/payment/deposit-receipts.component").then(m => m.DepositReceiptsComponent),
+    loadComponent: () =>
+      import("./features/payment/deposit-receipts.component").then(
+        (m) => m.DepositReceiptsComponent,
+      ),
   },
 
   {
     path: "owner/billing",
     canActivate: [ownerGuard],
-    loadComponent: () => import("./features/billing/billing.component").then(m => m.BillingComponent),
+    loadComponent: () =>
+      import("./features/billing/billing.component").then(
+        (m) => m.BillingComponent,
+      ),
+  },
+
+  {
+    path: "tenant/invoices",
+    canActivate: [tenantGuard],
+    loadComponent: () =>
+      import("./features/billing/tenant-invoices.component").then(
+        (m) => m.TenantInvoicesComponent,
+      ),
   },
 
   // OWNER DASHBOARD

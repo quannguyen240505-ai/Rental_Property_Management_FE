@@ -32,9 +32,41 @@ export interface CreateReceipt {
   paymentMethod: "CASH" | "BANK_TRANSFER";
   evidenceUrl: string | null;
 }
+export interface ContractDepositTopup {
+  id: string;
+  contractId: string;
+  amount: number;
+  paymentMethod: "CASH" | "BANK_TRANSFER";
+  evidenceUrl: string | null;
+  idempotencyKey: string;
+  status: "REPORTED" | "OWNER_VERIFIED";
+}
+export interface CreateTopup {
+  amount: number;
+  paymentMethod: "CASH" | "BANK_TRANSFER";
+  evidenceUrl: string | null;
+  idempotencyKey: string;
+}
 @Injectable({ providedIn: "root" })
 export class PaymentService {
   private readonly http = inject(HttpClient);
+  topups(contractId: string) {
+    return this.http.get<ContractDepositTopup[]>(
+      `/api/payments/contracts/${encodeURIComponent(contractId)}/deposit-topups`,
+    );
+  }
+  collectTopup(contractId: string, request: CreateTopup) {
+    return this.http.post<ContractDepositTopup>(
+      `/api/payments/contracts/${encodeURIComponent(contractId)}/deposit-topups`,
+      request,
+    );
+  }
+  verifyTopup(contractId: string, receiptId: string) {
+    return this.http.post<ContractDepositTopup>(
+      `/api/payments/contracts/${encodeURIComponent(contractId)}/deposit-topups/${encodeURIComponent(receiptId)}/verify`,
+      {},
+    );
+  }
   byHold(holdId: string) {
     return this.http.get<DepositReceipt[]>("/api/deposit-receipts", {
       params: { holdId },

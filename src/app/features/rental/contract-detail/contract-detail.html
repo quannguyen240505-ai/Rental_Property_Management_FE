@@ -142,6 +142,11 @@
     <p role="status">{{receiptSuccess()}}</p>
     }
   </section>
+  } @if (item.status === 'DRAFT') {
+  <app-contract-deposit-topup
+    [contractId]="item.id"
+    (depositApplied)="depositSummary.set($event)"
+  />
   }
   <!-- 3. THAO TÁC HỢP ĐỒNG -->
   @if (item.status === "DRAFT") {

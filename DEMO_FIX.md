@@ -21,6 +21,14 @@ Optional reproducible fixture-browser regression: install Playwright in a dispos
 
 Live smoke: use a new unexpired hold and actual OWNER; collect/verify/approve, create matching contract, apply receipt, activate, record meters, create/issue invoice. Capture actual HTTP results before reporting completion.
 
-## Known business boundary
+## Deposit topups and invoice collection
 
-Payment currently allows one receipt per hold. This patch applies that verified receipt; it does not create a new installment/top-up ledger. If the original receipt is smaller than the real required deposit, the contract must remain DRAFT. Do not replay a receipt to add money twice, edit its actual amount, lower a real deposit obligation to fake success, or force ACTIVE with SQL. Agree a separate top-up payment API with Rental/Payment before adding that business operation.
+DRAFT contract details now include a separate topup ledger: collect the actual missing amount, explicitly OWNER-verify the new receipt, then apply it through Rental. The original hold receipt remains immutable and unique per hold. Topups never change its amount. All recorded topups reserve the collection budget, including receipts not yet applied.
+
+After issuing an invoice, OWNER can record confirmed CASH or BANK_TRANSFER with a cash receipt / bank transaction reference. Partial payment updates the authoritative paid and outstanding totals. The same retry key is persisted before sending, survives reloads, and can be reconciled through Billing. A new request cannot silently replace an unresolved one.
+
+OWNER sees aggregate published invoice debt. TENANT has `/tenant/invoices` and their personal debt; the server scopes both to the authenticated account, excluding DRAFT invoices. No manually entered tenant ID is accepted by these endpoints.
+
+Online checkout/callback is not implemented: provider, sandbox credentials and signed callback contract must be agreed first. Manual bank-transfer recording is not online payment.
+
+Validation on this revision is recorded in `FINANCE_COMPLETION.md`. MySQL integration tests and the live Windows multi-service acceptance must pass before merge. The local unit suite does not prove live database acceptance.

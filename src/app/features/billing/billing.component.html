@@ -4,6 +4,8 @@
     <h1>Hóa đơn &amp; điện nước</h1>
     <p>Ghi chỉ số, lập hóa đơn và theo dõi công nợ theo kỳ.</p>
   </header>
+  <app-debt-summary [refresh]="debtRefresh()" />
+
   <nav class="tabs" aria-label="Chức năng Billing">
     <button
       type="button"
@@ -324,6 +326,16 @@
             </tbody>
           </table>
         </div>
+        @if (
+          inv.status === "ISSUED" ||
+          inv.status === "PARTIALLY_PAID" ||
+          inv.status === "OVERDUE"
+        ) {
+          <app-manual-invoice-payment
+            [invoice]="inv"
+            (paymentRecorded)="onPaymentRecorded($event)"
+          />
+        }
         @if (inv.status === "DRAFT") {
           <div class="actions">
             <label class="check"

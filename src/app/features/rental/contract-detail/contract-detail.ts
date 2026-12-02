@@ -1,3 +1,4 @@
+import { ContractDepositTopupComponent } from "../../payment/contract-deposit-topup.component";
 import { FormsModule } from "@angular/forms";
 import { forkJoin, of, switchMap } from "rxjs";
 import { DemoDataService } from "../../../shared/demo-data.service";
@@ -32,7 +33,13 @@ import { RentalService } from "../rental.service";
 @Component({
   selector: "app-contract-detail",
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, VndMoneyDirective],
+  imports: [
+    CommonModule,
+    RouterLink,
+    FormsModule,
+    VndMoneyDirective,
+    ContractDepositTopupComponent,
+  ],
   templateUrl: "./contract-detail.html",
   styleUrl: "./contract-detail.css",
   changeDetection: ChangeDetectionStrategy.OnPush,

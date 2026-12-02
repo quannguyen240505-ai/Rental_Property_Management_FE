@@ -47,6 +47,13 @@ export class RentalService {
     );
   }
 
+  applyTopup(id: string, receiptId: string) {
+    return this.http.post<DepositSummary>(
+      `${this.baseUrl}/${encodeURIComponent(id)}/deposits/topups`,
+      { receiptId },
+    );
+  }
+
   // Kích hoạt hợp đồng
   activateContract(id: string) {
     return this.http.post<RentalContract>(

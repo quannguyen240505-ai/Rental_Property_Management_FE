@@ -52,6 +52,7 @@ const server = http.createServer((req, res) => {
     hold: "50000000-0000-4000-8000-000000000001",
     receipt: "60000000-0000-4000-8000-000000000001",
     contract: "70000000-0000-4000-8000-000000000001",
+    topup: "90000000-0000-4000-8000-000000000001",
     invoice: "80000000-0000-4000-8000-000000000001",
   };
   const room = {
@@ -80,6 +81,7 @@ const server = http.createServer((req, res) => {
     status: "PENDING_VERIFICATION",
     expiresAt: "2027-12-31T12:00:00",
   };
+  let topup = null;
   let receipt = null,
     contract = null,
     invoice = null,
@@ -154,18 +156,18 @@ const server = http.createServer((req, res) => {
     } else if (p.endsWith("/deposit-summary"))
       result = {
         contractId: ids.contract,
-        depositRequired: 1000000,
+        depositRequired: 2000000,
         depositApplied: applied,
-        depositRemaining: 1000000 - applied,
+        depositRemaining: 2000000 - applied,
       };
     else if (p.endsWith("/deposits")) {
       assert.deepEqual(body, { receiptId: ids.receipt });
       applied = 1000000;
       result = {
         contractId: ids.contract,
-        depositRequired: 1000000,
+        depositRequired: 2000000,
         depositApplied: applied,
-        depositRemaining: 0,
+        depositRemaining: 2000000 - applied,
       };
     } else if (p.endsWith("/activate")) {
       contract.status = "ACTIVE";
@@ -190,6 +192,25 @@ const server = http.createServer((req, res) => {
       invoice.status = "ISSUED";
       result = invoice;
     } else if (p === "/api/invoices") result = invoice ? [invoice] : [];
+    else if (
+      p === `/api/invoices/${ids.invoice}/manual-payments` &&
+      method === "POST"
+    ) {
+      assert.equal(body.amount, 1000000);
+      assert.ok(body.idempotencyKey);
+      assert.equal(body.reference, "CASH-DEMO-001");
+      invoice.paidAmount = 1000000;
+      invoice.outstandingAmount = 1550000;
+      invoice.status = "PARTIALLY_PAID";
+      result = invoice;
+    } else if (p === "/api/debts")
+      result = {
+        invoiceCount: invoice ? 1 : 0,
+        totalAmount: invoice?.totalAmount || 0,
+        paidAmount: invoice?.paidAmount || 0,
+        outstandingAmount: invoice?.outstandingAmount || 0,
+        overdueAmount: 0,
+      };
     else if (p.startsWith("/api/notifications")) result = [];
     else {
       console.log("UNHANDLED", method, p);
@@ -234,7 +255,7 @@ const server = http.createServer((req, res) => {
   await page.getByLabel("Người thuê", { exact: true }).selectOption(ids.tenant);
   await page.getByLabel("Ngày bắt đầu").fill("2026-12-01");
   await page.getByLabel("Ngày kết thúc").fill("2027-12-01");
-  await page.getByLabel("Tiền cọc yêu cầu (VNĐ)").fill("1.000.000");
+  await page.getByLabel("Tiền cọc yêu cầu (VNĐ)").fill("2.000.000");
   await page.getByRole("button", { name: "Tạo hợp đồng", exact: true }).click();
   await page.getByLabel("Phiếu thu đã xác minh").selectOption(ids.receipt);
   page.on("dialog", (dialog) => dialog.accept());
@@ -243,6 +264,27 @@ const server = http.createServer((req, res) => {
     .click();
   await page
     .getByText("Đã áp dụng phiếu thu. Tổng cọc được tính lại từ Backend.")
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Kích hoạt hợp đồng", exact: true })
+      .isDisabled(),
+    true,
+  );
+  await page.getByLabel("Số tiền thu thêm (đ)").fill("1.000.000");
+  await page
+    .getByRole("button", { name: "Ghi nhận khoản thu thêm", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Xác nhận đã nhận tiền", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Áp dụng vào tiền cọc", exact: true })
+    .click();
+  await page
+    .getByText(
+      "Đã cập nhật tiền cọc từ Rental. Gửi lại cùng phiếu không cộng tiền lần hai.",
+    )
     .waitFor();
   await page
     .getByRole("button", { name: "Kích hoạt hợp đồng", exact: true })
@@ -285,9 +327,29 @@ const server = http.createServer((req, res) => {
   await page.getByLabel("Xác nhận phát hành hóa đơn này").check();
   await page.getByRole("button", { name: "Phát hành", exact: true }).click();
   await page.getByText("Đã phát hành hóa đơn.", { exact: true }).waitFor();
+  await page.getByLabel("Số tiền (đ)", { exact: true }).fill("1.000.000");
+  await page
+    .getByLabel("Mã phiếu tiền mặt / mã giao dịch ngân hàng")
+    .fill("CASH-DEMO-001");
+  await page
+    .getByRole("button", { name: "Xác nhận đã thu tiền", exact: true })
+    .click();
+  await page
+    .getByText("Đã cập nhật thanh toán và công nợ.", { exact: true })
+    .waitFor();
+  await page
+    .locator("app-debt-summary")
+    .getByText("1.550.000 đ", { exact: true })
+    .waitFor();
+  assert.equal(
+    requests.filter(
+      (r) => r.p.endsWith("/manual-payments") && r.method === "POST",
+    ).length,
+    1,
+  );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: receipt create/verify/approve → create draft → apply deposit → activate → invoice 2,550,000 VND → issue. Fixture APIs; not live backend.",
+    "PASS: receipt create/verify/approve → create draft → apply deposit → top up/verify/apply remaining 1,000,000 → activate → invoice 2,550,000 VND → issue → manual payment 1,000,000 → debt 1,550,000. Fixture APIs; not live backend.",
   );
   await browser.close();
   server.close();

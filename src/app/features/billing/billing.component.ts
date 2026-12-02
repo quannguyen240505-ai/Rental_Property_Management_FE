@@ -1,3 +1,5 @@
+import { ManualInvoicePaymentComponent } from "./manual-invoice-payment.component";
+import { DebtSummaryComponent } from "./debt-summary.component";
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
@@ -44,6 +46,8 @@ const newLine = (): InvoiceLineRequest => ({
     VndMoneyDirective,
     RoomPickerComponent,
     ContractPickerComponent,
+    ManualInvoicePaymentComponent,
+    DebtSummaryComponent,
   ],
   templateUrl: "./billing.component.html",
   styleUrl: "./billing.component.css",
@@ -51,6 +55,11 @@ const newLine = (): InvoiceLineRequest => ({
 export class BillingComponent {
   private readonly api = inject(BillingService);
   private readonly destroyRef = inject(DestroyRef);
+  readonly debtRefresh = signal(0);
+  onPaymentRecorded(invoice: Invoice) {
+    this.showInvoice(invoice);
+    this.debtRefresh.update((n) => n + 1);
+  }
   readonly busy = signal(false);
   readonly error = signal("");
   readonly success = signal("");
@@ -384,6 +393,7 @@ export class BillingComponent {
     this.run(this.api.issue(i.id), (result) => {
       this.showInvoice(result);
       this.success.set("Đã phát hành hóa đơn.");
+      this.debtRefresh.update((n) => n + 1);
     });
   }
 }

@@ -1,0 +1,196 @@
+import { CommonModule } from "@angular/common";
+import { Component, DestroyRef, OnInit, inject, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { finalize } from "rxjs";
+import { BillingService, InvoicePage } from "./billing.service";
+import { Invoice } from "./billing.models";
+import { DebtSummaryComponent } from "./debt-summary.component";
+import { formatVnd } from "../../shared/vnd-money.directive";
+
+@Component({
+  selector: "app-tenant-invoices",
+  standalone: true,
+  imports: [CommonModule, DebtSummaryComponent],
+  template: `<main class="invoices">
+    <h1>Hóa đơn của tôi</h1>
+    <app-debt-summary [mine]="true" />
+    @if (error()) {
+      <p role="alert">{{ error() }}</p>
+    }
+    <button type="button" (click)="load(page()?.page || 0)" [disabled]="busy()">
+      Tải lại hóa đơn
+    </button>
+    @if (page(); as p) {
+      <p>{{ p.totalElements }} hóa đơn</p>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Kỳ</th>
+              <th>Trạng thái</th>
+              <th>Tổng tiền</th>
+              <th>Đã trả</th>
+              <th>Còn phải trả</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (i of p.content; track i.id) {
+              <tr>
+                <td>{{ i.billingPeriod }}</td>
+                <td>{{ labels[i.status] }}</td>
+                <td>{{ money(i.totalAmount) }} đ</td>
+                <td>{{ money(i.paidAmount) }} đ</td>
+                <td>{{ money(i.outstandingAmount) }} đ</td>
+                <td>
+                  <button type="button" (click)="selected.set(i)">
+                    Xem chi tiết
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="6">Chưa có hóa đơn đã phát hành.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <nav aria-label="Trang hóa đơn">
+        <button
+          type="button"
+          [disabled]="busy() || p.page === 0"
+          (click)="load(p.page - 1)"
+        >
+          Trang trước</button
+        ><span>Trang {{ p.page + 1 }} / {{ p.totalPages || 1 }}</span
+        ><button
+          type="button"
+          [disabled]="busy() || p.page + 1 >= p.totalPages"
+          (click)="load(p.page + 1)"
+        >
+          Trang sau
+        </button>
+      </nav>
+    }
+    @if (selected(); as i) {
+      <section>
+        <h2>Chi tiết hóa đơn kỳ {{ i.billingPeriod }}</h2>
+        <p>Hạn thanh toán: {{ i.dueDate | date: "dd/MM/yyyy" }}</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Khoản thu</th>
+              <th>Số lượng</th>
+              <th>Đơn giá</th>
+              <th>Thành tiền</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of i.lines; track l.id) {
+              <tr>
+                <td>{{ l.description }}</td>
+                <td>{{ l.quantity }}</td>
+                <td>{{ money(l.unitPrice) }} đ</td>
+                <td>{{ money(l.amount) }} đ</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <p>
+          Còn phải trả: <strong>{{ money(i.outstandingAmount) }} đ</strong>
+        </p>
+        <p>
+          Liên hệ chủ trọ để xác nhận tiền mặt hoặc chuyển khoản đã thanh toán.
+        </p>
+      </section>
+    }
+  </main>`,
+  styles: [
+    `
+      .invoices {
+        max-width: 1150px;
+        margin: 32px auto;
+        padding: 20px;
+        color: #114f43;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: white;
+      }
+      td,
+      th {
+        padding: 14px;
+        text-align: left;
+        border-bottom: 1px solid #d6e7e1;
+      }
+      section {
+        padding: 24px;
+        background: white;
+        margin-top: 24px;
+        border-radius: 16px;
+      }
+      button {
+        padding: 10px 16px;
+        border-radius: 8px;
+        border: 1px solid #a6ccc2;
+        background: white;
+        color: #114f43;
+        cursor: pointer;
+      }
+      nav {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        margin: 16px 0;
+      }
+      [role="alert"] {
+        color: #ad2639;
+      }
+    `,
+  ],
+})
+export class TenantInvoicesComponent implements OnInit {
+  private api = inject(BillingService);
+  private destroyRef = inject(DestroyRef);
+  readonly page = signal<InvoicePage | null>(null);
+  readonly selected = signal<Invoice | null>(null);
+  readonly error = signal("");
+  readonly busy = signal(false);
+  readonly money = formatVnd;
+  readonly labels: Record<string, string> = {
+    ISSUED: "Đã phát hành",
+    PARTIALLY_PAID: "Đã trả một phần",
+    PAID: "Đã thanh toán",
+    OVERDUE: "Quá hạn",
+    CANCELLED: "Đã hủy",
+  };
+  ngOnInit() {
+    this.load(0);
+  }
+  load(page: number) {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set("");
+    this.selected.set(null);
+    this.api
+      .mine(page)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.busy.set(false)),
+      )
+      .subscribe({
+        next: (p) => this.page.set(p),
+        error: (e) =>
+          this.error.set(
+            e.status === 403
+              ? "Chỉ người thuê được xem mục này."
+              : "Không tải được hóa đơn. Kiểm tra phiên đăng nhập và Billing Service.",
+          ),
+      });
+  }
+}
