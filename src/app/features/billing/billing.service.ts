@@ -5,6 +5,8 @@ import {
   InvoiceRequest,
   MeterReading,
   MeterReadingRequest,
+  OnlinePaymentRequest,
+  OnlinePaymentTransaction,
 } from "./billing.models";
 
 export interface DebtSummary {
@@ -72,6 +74,16 @@ export class BillingService {
       params: { roomId, period },
     });
   }
+  startOnlinePayment(request: OnlinePaymentRequest, idempotencyKey: string) {
+    return this.http.post<OnlinePaymentTransaction>("/api/payments/transactions", request, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+  }
+
+  onlinePayment(id: string) {
+    return this.http.get<OnlinePaymentTransaction>("/api/payments/transactions/" + encodeURIComponent(id));
+  }
+
   private readonly http = inject(HttpClient);
   createReading(body: MeterReadingRequest) {
     return this.http.post<MeterReading>("/api/meter-readings", body);

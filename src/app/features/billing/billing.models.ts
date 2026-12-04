@@ -23,3 +23,19 @@ export interface Invoice extends Omit<InvoiceRequest, 'lines'> {
   totalAmount: number; paidAmount: number; outstandingAmount: number;
   createdBy: string; createdAt: string; lines: InvoiceLine[];
 }
+
+export interface OnlinePaymentRequest {
+  invoiceId: string;
+  amount: number;
+}
+
+export interface OnlinePaymentTransaction {
+  id: string;
+  invoiceId: string;
+  amount: number;
+  currency: "VND";
+  provider: string;
+  status: "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "TIMEOUT";
+  checkoutUrl: string | null;
+  billingApplied: boolean;
+}
