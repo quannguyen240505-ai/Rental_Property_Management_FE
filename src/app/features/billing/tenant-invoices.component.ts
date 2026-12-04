@@ -6,15 +6,16 @@ import { BillingService, InvoicePage } from "./billing.service";
 import { Invoice } from "./billing.models";
 import { DebtSummaryComponent } from "./debt-summary.component";
 import { PaymentHistoryComponent } from "./payment-history.component";
+import { PaymentExtensionsComponent } from "./payment-extensions.component";
 import { formatVnd } from "../../shared/vnd-money.directive";
 
 @Component({
   selector: "app-tenant-invoices",
   standalone: true,
-  imports: [CommonModule, DebtSummaryComponent, PaymentHistoryComponent],
+  imports: [CommonModule, DebtSummaryComponent, PaymentHistoryComponent, PaymentExtensionsComponent],
   template: `<main class="invoices">
     <h1>Hóa đơn của tôi</h1>
-    <app-debt-summary [mine]="true" />
+    <app-debt-summary [mine]="true" [refresh]="debtRefresh()" />
     @if (error()) {
       <p role="alert">{{ error() }}</p>
     }
@@ -79,6 +80,9 @@ import { formatVnd } from "../../shared/vnd-money.directive";
         <h2>Chi tiết hóa đơn kỳ {{ i.billingPeriod }}</h2>
         @if (i.dueDate) {
           <p>Hạn thanh toán: {{ i.dueDate | date: "dd/MM/yyyy" }}</p>
+          @if (i.originalDueDate && i.originalDueDate !== i.dueDate) {
+            <p>Hạn gốc: {{ i.originalDueDate | date: "dd/MM/yyyy" }}</p>
+          }
         }
         <table>
           <thead>
@@ -104,6 +108,7 @@ import { formatVnd } from "../../shared/vnd-money.directive";
           Còn phải trả: <strong>{{ money(i.outstandingAmount) }} đ</strong>
         </p>
         <app-payment-history [invoiceId]="i.id" />
+        <app-payment-extensions [invoice]="i" mode="tenant" (invoiceRefreshed)="onExtensionRefreshed($event)" />
         <p>
           Liên hệ chủ trọ để xác nhận tiền mặt hoặc chuyển khoản đã thanh toán.
         </p>
@@ -163,6 +168,7 @@ export class TenantInvoicesComponent implements OnInit {
   private destroyRef = inject(DestroyRef);
   readonly page = signal<InvoicePage | null>(null);
   readonly selected = signal<Invoice | null>(null);
+  readonly debtRefresh = signal(0);
   readonly error = signal("");
   readonly busy = signal(false);
   readonly money = formatVnd;
@@ -175,6 +181,13 @@ export class TenantInvoicesComponent implements OnInit {
   };
   ngOnInit() {
     this.load(0);
+  }
+  onExtensionRefreshed(invoice: Invoice) {
+    this.selected.set(invoice);
+    this.page.update(page => page && ({
+      ...page, content: page.content.map(row => row.id === invoice.id ? invoice : row),
+    }));
+    this.debtRefresh.update(n => n + 1);
   }
   load(page: number) {
     if (this.busy()) return;

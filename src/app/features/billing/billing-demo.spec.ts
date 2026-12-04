@@ -16,6 +16,7 @@ describe("Billing financial regression", () => {
     issue: vi.fn(),
     debts: vi.fn().mockReturnValue(of({})),
     paymentHistory: vi.fn().mockReturnValue(of([])),
+    paymentExtensions: vi.fn().mockReturnValue(of([])),
   };
   beforeEach(() => {
     api.createInvoice.mockClear();

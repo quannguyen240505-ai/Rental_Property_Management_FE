@@ -7,6 +7,7 @@ import {
   MeterReadingRequest,
   OnlinePaymentRequest,
   OnlinePaymentTransaction,
+  PaymentExtension,
 } from "./billing.models";
 
 export interface DebtSummary {
@@ -32,6 +33,20 @@ export interface InvoicePage {
 }
 @Injectable({ providedIn: "root" })
 export class BillingService {
+  paymentExtensions(id: string) {
+    return this.http.get<PaymentExtension[]>(this.extensionsUrl(id));
+  }
+  requestPaymentExtension(id: string, reason: string, requestedDueDate: string) {
+    return this.http.post<PaymentExtension>(this.extensionsUrl(id), { reason, requestedDueDate });
+  }
+  reviewPaymentExtension(id: string, requestId: string, decision: "approve" | "reject", reviewReason: string) {
+    return this.http.post<PaymentExtension>(
+      `${this.extensionsUrl(id)}/${encodeURIComponent(requestId)}/${decision}`, { reviewReason },
+    );
+  }
+  private extensionsUrl(id: string) {
+    return `/api/invoices/${encodeURIComponent(id)}/payment-extensions`;
+  }
   paymentHistory(invoiceId: string) {
     return this.http.get<PaymentHistoryEntry[]>(
       `/api/invoices/${encodeURIComponent(invoiceId)}/payment-history`,

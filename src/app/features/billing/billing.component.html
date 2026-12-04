@@ -319,6 +319,9 @@
           >
           @if (inv.dueDate) {
             <span>Hạn: {{ inv.dueDate | date: "dd/MM/yyyy" }}</span>
+            @if (inv.originalDueDate && inv.originalDueDate !== inv.dueDate) {
+              <span>Hạn gốc: {{ inv.originalDueDate | date: "dd/MM/yyyy" }}</span>
+            }
           } @else if (inv.status === "DRAFT") {
             <span>Hạn thanh toán sẽ có sau khi phát hành.</span>
           }
@@ -366,6 +369,12 @@
           [refresh]="debtRefresh()"
           [showReference]="!isStaff()"
         />
+        @if (!isStaff() && inv.status !== "DRAFT" && inv.status !== "CANCELLED") {
+          <app-payment-extensions
+            [invoice]="inv" mode="owner"
+            (invoiceRefreshed)="onExtensionRefreshed($event)"
+          />
+        }
         @if (
           !isStaff() && inv.outstandingAmount > 0 && (inv.status === "ISSUED" ||
           inv.status === "PARTIALLY_PAID" ||

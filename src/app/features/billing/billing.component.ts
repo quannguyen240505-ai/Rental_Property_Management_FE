@@ -1,6 +1,7 @@
 import { ManualInvoicePaymentComponent } from "./manual-invoice-payment.component";
 import { DebtSummaryComponent } from "./debt-summary.component";
 import { PaymentHistoryComponent } from "./payment-history.component";
+import { PaymentExtensionsComponent } from "./payment-extensions.component";
 import { MeterEvidenceComponent } from "./meter-evidence.component";
 import { HttpEventType } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
@@ -53,6 +54,7 @@ const newLine = (): InvoiceLineRequest => ({
     ManualInvoicePaymentComponent,
     DebtSummaryComponent,
     PaymentHistoryComponent,
+    PaymentExtensionsComponent,
     MeterEvidenceComponent,
   ],
   templateUrl: "./billing.component.html",
@@ -107,6 +109,10 @@ export class BillingComponent {
   onPaymentRecorded(invoice: Invoice) {
     this.showInvoice(invoice);
     this.debtRefresh.update((n) => n + 1);
+  }
+  onExtensionRefreshed(invoice: Invoice) {
+    this.invoice.set(invoice);
+    this.debtRefresh.update(n => n + 1);
   }
   readonly busy = signal(false);
   readonly error = signal("");

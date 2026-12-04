@@ -19,9 +19,24 @@ export interface InvoiceRequest {
 }
 export interface Invoice extends Omit<InvoiceRequest, 'lines'> {
   id: string; status: InvoiceStatus; issueDate: string | null; dueDate: string | null;
+  originalDueDate?: string | null;
   cancelledBy?: string | null; cancelledAt?: string | null; cancellationReason?: string | null;
   totalAmount: number; paidAmount: number; outstandingAmount: number;
   createdBy: string; createdAt: string; lines: InvoiceLine[];
+}
+
+export interface PaymentExtension {
+  id: string;
+  invoiceId: string;
+  tenantUserId: string;
+  reason: string;
+  requestedDueDate: string;
+  dueDateBeforeRequest: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CLOSED_PAID";
+  createdAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewReason: string | null;
 }
 
 export interface OnlinePaymentRequest {
