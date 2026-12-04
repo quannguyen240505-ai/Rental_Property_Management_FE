@@ -14,6 +14,13 @@ export interface DebtSummary {
   outstandingAmount: number;
   overdueAmount: number;
 }
+export interface PaymentHistoryEntry {
+  id: string;
+  amount: number;
+  paymentMethod: "CASH" | "BANK_TRANSFER" | null;
+  reference: string | null;
+  appliedAt: string;
+}
 export interface InvoicePage {
   content: Invoice[];
   page: number;
@@ -23,6 +30,11 @@ export interface InvoicePage {
 }
 @Injectable({ providedIn: "root" })
 export class BillingService {
+  paymentHistory(invoiceId: string) {
+    return this.http.get<PaymentHistoryEntry[]>(
+      `/api/invoices/${encodeURIComponent(invoiceId)}/payment-history`,
+    );
+  }
   debts(mine = false) {
     return this.http.get<DebtSummary>(mine ? "/api/debts/me" : "/api/debts");
   }
@@ -58,6 +70,20 @@ export class BillingService {
   private readonly http = inject(HttpClient);
   createReading(body: MeterReadingRequest) {
     return this.http.post<MeterReading>("/api/meter-readings", body);
+  }
+  createReadingWithImage(body: MeterReadingRequest, image: File) {
+    const form = new FormData();
+    form.append("reading", new Blob([JSON.stringify(body)], { type: "application/json" }));
+    form.append("image", image);
+    return this.http.post<MeterReading>("/api/meter-readings", form, {
+      observe: "events",
+      reportProgress: true,
+    });
+  }
+  meterEvidence(id: string) {
+    return this.http.get(`/api/meter-readings/evidence/${encodeURIComponent(id)}`, {
+      responseType: "blob",
+    });
   }
   readings(roomId: string, period: string) {
     return this.http.get<MeterReading[]>("/api/meter-readings", {

@@ -92,12 +92,21 @@
                 [(ngModel)]="meter.meterReplacementReason"
             /></label>
           }
-          <label
-            >Link minh chứng (không bắt buộc)<input
-              name="evidence"
-              maxlength="500"
-              [(ngModel)]="meter.evidenceUrl"
-          /></label>
+          <label>Ảnh minh chứng (không bắt buộc)
+            <input type="file" accept="image/jpeg,image/png" (change)="selectMeterImage($any($event.target))" />
+          </label>
+          @if (meterImage(); as image) {
+            <div>
+              <img [src]="meterPreview()" alt="Xem trước ảnh minh chứng" class="meter-preview" />
+              <p>{{ image.name }} · {{ image.size / 1024 | number: "1.0-1" }} KB</p>
+              <button type="button" (click)="clearMeterImage()">Bỏ ảnh</button>
+              @if (uploadProgress() !== null) {
+                <label>Tiến trình tải ảnh
+                  <progress max="100" [value]="uploadProgress() ?? 0"></progress>
+                </label>
+              }
+            </div>
+          }
           <div class="actions">
             <button
               type="submit"
@@ -136,6 +145,9 @@
                   <td>{{ r.currentReading | number }}</td>
                   <td>{{ r.consumption | number }}</td>
                   <td>
+                    @if (r.evidenceUrl; as evidence) {
+                      <app-meter-evidence [evidenceUrl]="evidence" />
+                    }
                     <button
                       type="button"
                       [disabled]="busy()"
@@ -326,6 +338,11 @@
             </tbody>
           </table>
         </div>
+        <app-payment-history
+          [invoiceId]="inv.id"
+          [refresh]="debtRefresh()"
+          [showReference]="true"
+        />
         @if (
           inv.status === "ISSUED" ||
           inv.status === "PARTIALLY_PAID" ||

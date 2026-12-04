@@ -1,11 +1,14 @@
 import { ManualInvoicePaymentComponent } from "./manual-invoice-payment.component";
 import { DebtSummaryComponent } from "./debt-summary.component";
+import { PaymentHistoryComponent } from "./payment-history.component";
+import { MeterEvidenceComponent } from "./meter-evidence.component";
+import { HttpEventType } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
-import { Observable, finalize } from "rxjs";
+import { Observable, filter, finalize, map, tap } from "rxjs";
 import { VndMoneyDirective, formatVnd } from "../../shared/vnd-money.directive";
 import {
   RoomPickerComponent,
@@ -48,6 +51,8 @@ const newLine = (): InvoiceLineRequest => ({
     ContractPickerComponent,
     ManualInvoicePaymentComponent,
     DebtSummaryComponent,
+    PaymentHistoryComponent,
+    MeterEvidenceComponent,
   ],
   templateUrl: "./billing.component.html",
   styleUrl: "./billing.component.css",
@@ -55,6 +60,35 @@ const newLine = (): InvoiceLineRequest => ({
 export class BillingComponent {
   private readonly api = inject(BillingService);
   private readonly destroyRef = inject(DestroyRef);
+  readonly meterImage = signal<File | null>(null);
+  readonly meterPreview = signal<string | null>(null);
+  readonly uploadProgress = signal<number | null>(null);
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.clearMeterImage());
+  }
+
+  selectMeterImage(input: HTMLInputElement) {
+    const selected = input.files?.[0];
+    input.value = "";
+    if (!selected) return;
+    this.clearMeterImage();
+    if (!selected.size || !["image/jpeg", "image/png"].includes(selected.type)) {
+      this.fail("Chọn ảnh JPG hoặc PNG có dữ liệu.");
+      return;
+    }
+    this.clear();
+    this.meterImage.set(selected);
+    this.meterPreview.set(URL.createObjectURL(selected));
+  }
+
+  clearMeterImage() {
+    const url = this.meterPreview();
+    if (url) URL.revokeObjectURL(url);
+    this.meterImage.set(null);
+    this.meterPreview.set(null);
+    this.uploadProgress.set(null);
+  }
   readonly debtRefresh = signal(0);
   onPaymentRecorded(invoice: Invoice) {
     this.showInvoice(invoice);
@@ -91,6 +125,7 @@ export class BillingComponent {
   readonly money = formatVnd;
   tenantName = "";
   selectRoom(s: RoomSelection) {
+    this.clearMeterImage();
     this.meter.propertyId = s.propertyId;
     this.meter.roomId = s.roomId;
     this.readings.set([]);
@@ -181,11 +216,20 @@ export class BillingComponent {
             403: "Bạn không có quyền thực hiện.",
             404: "Không tìm thấy dữ liệu hoặc API.",
             409: "Dữ liệu bị trùng hoặc trạng thái không hợp lệ.",
+            413: "Ảnh vượt giới hạn dung lượng hoặc kích thước.",
+            415: "File không phải ảnh JPG hoặc PNG hợp lệ.",
           };
           const detail = e.error?.message || e.error?.detail;
+          const imageErrors: Record<string, string> = {
+            EMPTY_METER_IMAGE: "Ảnh không có dữ liệu.",
+            INVALID_METER_IMAGE: fallback[415],
+            METER_IMAGE_TOO_LARGE: fallback[413],
+            METER_IMAGE_DIMENSIONS_TOO_LARGE: fallback[413],
+            METER_EVIDENCE_STORAGE_UNAVAILABLE: "Không lưu được ảnh. Vui lòng thử lại.",
+          };
           this.error.set(
             typeof detail === "string" && detail.trim()
-              ? detail
+              ? imageErrors[detail] ?? detail
               : fallback[e.status] || `Lỗi máy chủ (${e.status}).`,
           );
         },
@@ -214,17 +258,36 @@ export class BillingComponent {
       );
     if (m.meterReplaced && !m.meterReplacementReason?.trim())
       return this.fail("Nhập lý do thay công tơ.");
-    this.run(
-      this.api.createReading({
+    const body: MeterReadingRequest = {
         ...m,
         propertyId: m.propertyId.trim(),
         roomId: m.roomId.trim(),
         meterReplacementReason: m.meterReplaced
           ? m.meterReplacementReason?.trim() || null
           : null,
-        evidenceUrl: m.evidenceUrl?.trim() || null,
-      }),
+        evidenceUrl: null,
+    };
+    const image = this.meterImage();
+    const save = image
+      ? this.api.createReadingWithImage(body, image).pipe(
+          tap((event) => {
+            if (event.type === HttpEventType.UploadProgress && event.total) {
+              this.uploadProgress.set(Math.floor(event.loaded * 100 / event.total));
+            }
+          }),
+          filter((event) => event.type === HttpEventType.Response),
+          map((event) => {
+            if (!event.body) throw new Error("Không nhận được chỉ số đã lưu.");
+            return event.body;
+          }),
+          finalize(() => this.uploadProgress.set(null)),
+        )
+      : this.api.createReading(body);
+    if (image) this.uploadProgress.set(0);
+    this.run(
+      save,
       (r) => {
+        this.clearMeterImage();
         this.readings.update((rows) => [
           ...rows.filter(
             (x) =>

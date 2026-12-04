@@ -5,12 +5,13 @@ import { finalize } from "rxjs";
 import { BillingService, InvoicePage } from "./billing.service";
 import { Invoice } from "./billing.models";
 import { DebtSummaryComponent } from "./debt-summary.component";
+import { PaymentHistoryComponent } from "./payment-history.component";
 import { formatVnd } from "../../shared/vnd-money.directive";
 
 @Component({
   selector: "app-tenant-invoices",
   standalone: true,
-  imports: [CommonModule, DebtSummaryComponent],
+  imports: [CommonModule, DebtSummaryComponent, PaymentHistoryComponent],
   template: `<main class="invoices">
     <h1>Hóa đơn của tôi</h1>
     <app-debt-summary [mine]="true" />
@@ -100,6 +101,7 @@ import { formatVnd } from "../../shared/vnd-money.directive";
         <p>
           Còn phải trả: <strong>{{ money(i.outstandingAmount) }} đ</strong>
         </p>
+        <app-payment-history [invoiceId]="i.id" />
         <p>
           Liên hệ chủ trọ để xác nhận tiền mặt hoặc chuyển khoản đã thanh toán.
         </p>
