@@ -114,6 +114,7 @@
         }
 
         @if (auth.role() === "CUSTOMER") {
+          <a class="rp-header__desktop-link" routerLink="/payments/receipts/me">Biên nhận tiền cọc</a>
           <a
             class="rp-header__desktop-link"
             routerLink="/rooms"
@@ -266,6 +267,7 @@
               }
 
               @if (auth.role() === "CUSTOMER") {
+                <a routerLink="/payments/receipts/me" (click)="closeMenu()">Biên nhận tiền cọc</a>
                 <a routerLink="/rooms" (click)="closeMenu()">Tìm phòng</a>
               }
 

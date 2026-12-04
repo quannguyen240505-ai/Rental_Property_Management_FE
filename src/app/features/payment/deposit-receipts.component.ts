@@ -14,6 +14,7 @@ import { finalize, Observable } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import {
   DepositReceipt,
+  ReceiptAudit,
   RentalEligibility,
   PaymentService,
 } from "./payment.service";
@@ -39,6 +40,7 @@ export class DepositReceiptsComponent {
   private data = inject(DemoDataService);
   readonly holds = signal<Hold[]>([]);
   readonly receipts = signal<DepositReceipt[]>([]);
+  readonly audit = signal<ReceiptAudit[] | null>(null);
   readonly selectionError = signal("");
   readonly selectionBusy = signal(false);
   readonly approved = signal(false);
@@ -72,6 +74,7 @@ export class DepositReceiptsComponent {
     this.holds.set([]);
     this.receipts.set([]);
     this.receipt.set(null);
+    this.audit.set(null);
     this.eligibility.set(null);
     this.confirmVerification.set(false);
     this.approved.set(false);
@@ -102,6 +105,7 @@ export class DepositReceiptsComponent {
     this.receiptId = "";
     this.receipts.set([]);
     this.receipt.set(null);
+    this.audit.set(null);
     this.eligibility.set(null);
     this.confirmVerification.set(false);
     this.approved.set(false);
@@ -161,6 +165,11 @@ export class DepositReceiptsComponent {
   readonly receipt = signal<DepositReceipt | null>(null);
   readonly eligibility = signal<RentalEligibility | null>(null);
   readonly confirmVerification = signal(false);
+  loadHistory(id: string) {
+    this.run(this.service.receiptHistory(id), (rows) => {
+      if (this.receipt()?.id === id) this.audit.set(rows);
+    });
+  }
   private validId(value: string) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value.trim(),

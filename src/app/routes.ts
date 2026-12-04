@@ -1,4 +1,4 @@
-import { paymentGuard } from "./features/payment/payment.guard";
+import { customerReceiptGuard, paymentGuard } from "./features/payment/payment.guard";
 
 import { Routes } from "@angular/router";
 
@@ -46,6 +46,16 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
 
+  {
+    path: "payments/receipts/me",
+    canActivate: [customerReceiptGuard],
+    loadComponent: () => import("./features/payment/cash-reconciliation.component").then((m) => m.CashReconciliationComponent),
+  },
+  {
+    path: "payments/cash-handovers",
+    canActivate: [paymentGuard],
+    loadComponent: () => import("./features/payment/cash-reconciliation.component").then((m) => m.CashReconciliationComponent),
+  },
   {
     path: "payments/deposit-receipts",
     canActivate: [paymentGuard],

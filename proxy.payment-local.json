@@ -1,4 +1,14 @@
 {
+  "/api/cash-handovers": {
+    "target": "http://localhost:8089",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/api/cash-handovers/**": {
+    "target": "http://localhost:8089",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/api/debts": {
     "target": "http://localhost:8087",
     "secure": false,

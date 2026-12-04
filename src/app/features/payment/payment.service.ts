@@ -9,9 +9,39 @@ export interface DepositReceipt {
   propertyId: string;
   roomId: string;
   customerId: string;
+  collectedBy?: string;
   amount: number;
   paymentMethod: "CASH" | "BANK_TRANSFER";
   status: string;
+}
+export interface CustomerReceipt {
+  receipt: DepositReceipt;
+  customerConfirmed: boolean;
+}
+export interface CashItem {
+  receiptId: string;
+  propertyId: string;
+  holdId: string;
+  staffId: string;
+  amount: number;
+}
+export interface CashHandover {
+  handover: {
+    id: string;
+    propertyId: string;
+    staffId: string;
+    ownerId: string | null;
+    totalAmount: number;
+    status: string;
+    handedOverAt: string;
+    reconciledAt: string | null;
+  };
+  items: CashItem[];
+}
+export interface ReceiptAudit {
+  changedBy: string;
+  reason: string;
+  changedAt: string;
 }
 export interface RentalEligibility {
   receiptId: string;
@@ -50,6 +80,27 @@ export interface CreateTopup {
 @Injectable({ providedIn: "root" })
 export class PaymentService {
   private readonly http = inject(HttpClient);
+  myReceipts() {
+    return this.http.get<CustomerReceipt[]>("/api/deposit-receipts/me");
+  }
+  confirmCash(id: string) {
+    return this.http.post<CustomerReceipt>(`/api/deposit-receipts/${encodeURIComponent(id)}/customer-confirm`, {});
+  }
+  availableCash() {
+    return this.http.get<CashItem[]>("/api/cash-handovers/available");
+  }
+  handovers() {
+    return this.http.get<CashHandover[]>("/api/cash-handovers");
+  }
+  createHandover(receiptIds: string[]) {
+    return this.http.post<CashHandover>("/api/cash-handovers", { receiptIds });
+  }
+  reconcileHandover(id: string) {
+    return this.http.post<CashHandover>(`/api/cash-handovers/${encodeURIComponent(id)}/reconcile`, {});
+  }
+  receiptHistory(id: string) {
+    return this.http.get<ReceiptAudit[]>(`/api/deposit-receipts/${encodeURIComponent(id)}/history`);
+  }
   topups(contractId: string) {
     return this.http.get<ContractDepositTopup[]>(
       `/api/payments/contracts/${encodeURIComponent(contractId)}/deposit-topups`,

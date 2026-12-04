@@ -4,6 +4,7 @@
     <h1>Phiếu thu tiền cọc</h1>
     <p>Ghi nhận tiền cọc giữ phòng và xác minh trước khi liên kết hợp đồng.</p>
   </header>
+  <a routerLink="/payments/cash-handovers">Bàn giao và đối soát tiền mặt</a>
   <div class="payment-grid">
     <section class="panel" aria-labelledby="create-title">
       <span class="step">01 · GHI NHẬN</span>
@@ -261,7 +262,19 @@
         <dd>{{ item.id }}</dd>
         <dt>Trạng thái</dt>
         <dd>{{ item.status }}</dd>
+        <dt>Người thu</dt>
+        <dd>{{ item.collectedBy }}</dd>
+        <dt>Phương thức thu</dt>
+        <dd>{{ item.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản" }}</dd>
       </dl>
+      @if (auth.role() === "OWNER") {
+        <button type="button" [disabled]="busy()" (click)="loadHistory(item.id)">Lịch sử phiếu</button>
+        @if (audit(); as entries) {
+          @for (entry of entries; track $index) {
+            <p>{{ entry.reason }} · {{ entry.changedBy }} · {{ entry.changedAt }} UTC</p>
+          } @empty { <p>Chưa có sự kiện.</p> }
+        }
+      }
     </section>
   }
 </main>

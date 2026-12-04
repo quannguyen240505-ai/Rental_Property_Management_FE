@@ -62,6 +62,20 @@ describe("Payment integration", () => {
     expect(req.request.method).toBe("GET");
     req.flush({ verified: false });
   });
+  it("confirms only the selected receipt without editable receipt fields", () => {
+    api.confirmCash("receipt").subscribe();
+    const req = http.expectOne("/api/deposit-receipts/receipt/customer-confirm");
+    expect(req.request.method).toBe("POST");
+    expect(req.request.body).toEqual({});
+    req.flush({ customerConfirmed: true });
+  });
+  it("submits receipt ids without a client-computed cash total", () => {
+    api.createHandover(["first", "second"]).subscribe();
+    const req = http.expectOne("/api/cash-handovers");
+    expect(req.request.method).toBe("POST");
+    expect(req.request.body).toEqual({ receiptIds: ["first", "second"] });
+    req.flush({ handover: { status: "PENDING" } });
+  });
 });
 describe("Payment guard", () => {
   it.each(["OWNER", "STAFF", "CUSTOMER", "TENANT", null])(
