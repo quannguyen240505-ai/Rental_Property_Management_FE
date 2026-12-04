@@ -1,12 +1,13 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, finalize, forkJoin, of } from 'rxjs';
+import { catchError, finalize, forkJoin, map, of, switchMap } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { ProfileService } from '../users/profile/profile.service';
 import { PropertyService } from '../properties/property.service';
 import { PropertyItem } from '../properties/property.model';
-import { Viewing, ViewingRoom, ViewingStatus, VIEWING_LABELS, vietnamNow, viewingError } from './viewing.model';
-import { ViewingService } from './viewing.service';
+import { Viewing, ViewingStatus, VIEWING_LABELS, vietnamNow, viewingError } from './viewing.model';
+import { RoomService } from '../rooms/room.service';
+import { RoomItem } from '../rooms/room.model';
 import { ViewingManagementService, ViewingResult } from './viewing-management.service';
 
 type Filter = 'ALL' | ViewingStatus;
@@ -20,13 +21,13 @@ export class ViewingManagementComponent {
   private readonly auth = inject(AuthService);
   private readonly profile = inject(ProfileService);
   private readonly properties = inject(PropertyService);
-  private readonly publicApi = inject(ViewingService);
+  private readonly roomApi = inject(RoomService);
   private readonly destroyRef = inject(DestroyRef);
   readonly role = this.auth.role;
   readonly actorId = signal<string | null>(null);
   readonly currentTime = signal(Date.now());
   readonly items = signal<Viewing[]>([]);
-  readonly rooms = signal<ViewingRoom[]>([]);
+  readonly rooms = signal<RoomItem[]>([]);
   readonly propertyItems = signal<PropertyItem[]>([]);
   readonly loading = signal(false);
   readonly busy = signal<string | null>(null);
@@ -54,8 +55,23 @@ export class ViewingManagementComponent {
       items: this.api.list(),
       profile: this.profile.getProfile().pipe(catchError(() => of(null))),
       properties: this.properties.list().pipe(catchError(() => of([]))),
-      rooms: this.publicApi.publicRooms().pipe(catchError(() => of([]))),
-    }).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false)))
+    }).pipe(
+      switchMap(data => {
+        const ids = [...new Set(data.items.map(v => v.roomId))];
+
+        const rooms$ = ids.length
+          ? forkJoin(ids.map(id =>
+              this.roomApi.getById(id).pipe(catchError(() => of(null)))))
+          : of([]);
+
+        return rooms$.pipe(map(rooms => ({
+          ...data,
+          rooms: rooms.filter((r): r is RoomItem => r !== null),
+        })));
+      }),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.loading.set(false)),
+    )
       .subscribe({ next: data => {
         this.items.set(data.items); this.actorId.set(data.profile?.id ?? null);
         this.propertyItems.set(data.properties); this.rooms.set(data.rooms);
@@ -66,11 +82,15 @@ export class ViewingManagementComponent {
   count(status: Filter): number { return this.items().filter(v => status === 'ALL' || v.status === status).length; }
   propertyName(item: Viewing): string {
     return this.propertyItems().find(p => p.id === item.propertyId)?.name ||
-      this.rooms().find(r => r.id === item.roomId)?.propertyName || 'Khu trọ ' + item.propertyId.slice(0, 8);
+      'Khu trọ ' + item.propertyId.slice(0, 8);
   }
   roomName(item: Viewing): string {
     const r = this.rooms().find(room => room.id === item.roomId);
-    return r?.title || r?.code || 'Phòng ' + item.roomId.slice(0, 8);
+    if (!r) return 'Phòng ' + item.roomId.slice(0, 8);
+    if (r.code && r.title && r.code !== r.title) {
+      return r.code + ' - ' + r.title;
+    }
+    return r.title || r.code || 'Phòng ' + item.roomId.slice(0, 8);
   }
   displayTime(value: string): string { return value.slice(0, 16).replace('T', ' '); }
   canClaim(item: Viewing): boolean {

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../core/auth/auth.service';
 import { PropertyService } from '../properties/property.service';
 import { ProfileService } from '../users/profile/profile.service';
-import { ViewingService } from './viewing.service';
+import { RoomService } from '../rooms/room.service';
 import { ViewingManagementService } from './viewing-management.service';
 import { ViewingManagementComponent } from './viewing-management.component';
 import { Viewing } from './viewing.model';
@@ -17,17 +17,25 @@ const closed: Viewing = {...own, id:'v4', status:'CANCELLED'};
 describe('ViewingManagementComponent', () => {
   const role = signal<string | null>('STAFF');
   const api = { list: vi.fn(), claim: vi.fn(), finish: vi.fn() };
+  const roomApi = { getById: vi.fn() };
   beforeEach(() => {
     vi.resetAllMocks(); role.set('STAFF');
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00+07:00'));
     api.list.mockReturnValue(of([pending, own, other, closed]));
+    roomApi.getById.mockReturnValue(of({
+      id: 'r1',
+      propertyId: 'p1',
+      code: 'A101',
+      title: 'Phòng tiêu chuẩn',
+      published: false,
+    }));
     api.claim.mockReturnValue(of({...pending, status:'CONFIRMED', staffId:'s1'}));
     api.finish.mockReturnValue(of({...own, status:'COMPLETED', resultNotes:'QA'}));
     TestBed.configureTestingModule({ imports:[ViewingManagementComponent], providers:[
       {provide: AuthService, useValue:{role}}, {provide: ViewingManagementService, useValue:api},
       {provide: ProfileService, useValue:{getProfile:()=>of({id:'s1'})}},
       {provide: PropertyService, useValue:{list:()=>of([])}},
-      {provide: ViewingService, useValue:{publicRooms:()=>of([])}},
+      {provide: RoomService, useValue:roomApi},
     ] });
   });
   afterEach(() => vi.restoreAllMocks());
@@ -89,5 +97,23 @@ describe('ViewingManagementComponent', () => {
     const c = create().componentInstance;
     expect(c.canFinish({...own, startAt:'invalid'}, 'COMPLETED')).toBe(false);
     expect(c.canFinish({...own, endAt:'invalid'}, 'NO_SHOW')).toBe(false);
+  });
+
+  it('shows room name even when the room is unpublished', () => {
+    const c = create().componentInstance;
+    expect(c.roomName(own)).toBe('A101 - Phòng tiêu chuẩn');
+  });
+
+  it('loads each distinct room only once', () => {
+    create();
+    expect(roomApi.getById).toHaveBeenCalledTimes(1);
+    expect(roomApi.getById).toHaveBeenCalledWith('r1');
+  });
+
+  it('preserves appointment history when room lookup is denied', () => {
+    roomApi.getById.mockReturnValue(throwError(() => ({status:403})));
+    const c = create().componentInstance;
+    expect(c.items().length).toBe(4);
+    expect(c.roomName(own)).toBe('Phòng r1');
   });
 });
