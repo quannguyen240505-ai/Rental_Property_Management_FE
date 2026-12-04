@@ -1,0 +1,14 @@
+.summary-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+.metric { display:grid; gap:8px; padding:18px; }
+.metric span { color:#59736a; font-size:14px; font-weight:650; }
+.metric strong { font-size:28px; color:#086c5c; }
+.filter-panel { margin-bottom:18px; }
+.filter-panel .toolbar { align-items:end; }
+.filter-panel label { margin:0 0 7px; }
+.filters { display:flex; flex-wrap:wrap; gap:8px; }
+.filters .selected { background:#087e68; color:white; }
+select,textarea { font:inherit; box-sizing:border-box; max-width:100%; padding:10px; border:1px solid #b9d9cc; border-radius:8px; background:#f4f9f7; color:#15352e; }
+textarea { width:100%; resize:vertical; }
+.details { display:flex; gap:22px; flex-wrap:wrap; }
+.result-editor { border-top:1px solid #dbeae4; margin-top:16px; }
+@media(max-width:680px) { .summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .details { gap:0; flex-direction:column; } }
