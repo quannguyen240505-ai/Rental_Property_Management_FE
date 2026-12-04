@@ -16,6 +16,7 @@ export interface InvoiceLine extends InvoiceLineRequest { id: string; amount: nu
 export interface InvoiceRequest {
   propertyId: string; roomId: string; contractId: string; tenantUserId: string;
   billingPeriod: string; lines: InvoiceLineRequest[];
+  replacesInvoiceId?: string | null;
 }
 export interface Invoice extends Omit<InvoiceRequest, 'lines'> {
   id: string; status: InvoiceStatus; issueDate: string | null; dueDate: string | null;

@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
-import { of } from "rxjs";
+import { of, throwError } from "rxjs";
 import { vi } from "vitest";
 import { BillingComponent } from "./billing.component";
 import { AuthService } from "../../core/auth/auth.service";
@@ -14,12 +14,14 @@ describe("Billing financial regression", () => {
     createInvoice: vi.fn<(request: InvoiceRequest) => unknown>()
       .mockReturnValue(of({ id, status: "DRAFT" })),
     issue: vi.fn(),
+    list: vi.fn(),
     debts: vi.fn().mockReturnValue(of({})),
     paymentHistory: vi.fn().mockReturnValue(of([])),
     paymentExtensions: vi.fn().mockReturnValue(of([])),
   };
   beforeEach(() => {
-    api.createInvoice.mockClear();
+    api.createInvoice.mockReset().mockReturnValue(of({ id, status: "DRAFT" }));
+    api.list.mockReset();
     TestBed.configureTestingModule({
       providers: [
         { provide: BillingService, useValue: api },
@@ -28,6 +30,78 @@ describe("Billing financial regression", () => {
       ],
     });
     c = TestBed.createComponent(BillingComponent).componentInstance;
+  });
+  const cancelledInvoice: Invoice = {
+    id,
+    propertyId: id,
+    roomId: id,
+    contractId: id,
+    tenantUserId: id,
+    billingPeriod: "2026-12",
+    status: "CANCELLED",
+    issueDate: null,
+    dueDate: null,
+    createdBy: id,
+    createdAt: "2026-12-01T00:00:00",
+    cancelledAt: "2026-12-02T00:00:00Z",
+    cancelledBy: id,
+    cancellationReason: "Sai số tiền",
+    totalAmount: 100,
+    paidAmount: 0,
+    outstandingAmount: 0,
+    lines: [{ id: "line", lineType: "RENT", description: "Tiền thuê", quantity: 1, unitPrice: 100, amount: 100 }],
+  };
+
+  it("creates a linked draft while keeping the cancelled history read-only", () => {
+    const fixture = TestBed.createComponent(BillingComponent);
+    const component = fixture.componentInstance;
+    component.tab = "invoice";
+    component.invoice.set(cancelledInvoice);
+    fixture.detectChanges();
+    const view = fixture.nativeElement as HTMLElement;
+    expect(view.textContent).toContain("Lý do hủy: Sai số tiền");
+    expect(view.textContent).not.toContain("Hủy hóa đơn");
+
+    api.list.mockReturnValue(of([cancelledInvoice]));
+    component.prepareReplacement(cancelledInvoice);
+    component.draft.lines[0].unitPrice = 150;
+    expect(cancelledInvoice.lines[0].unitPrice).toBe(100);
+    fixture.detectChanges();
+    expect(view.textContent).toContain("Lịch sử hóa đơn cùng kỳ");
+    const replacementId = "22222222-2222-4222-8222-222222222222";
+    const replacement: Invoice = {
+      ...cancelledInvoice, id: replacementId, replacesInvoiceId: id, status: "DRAFT",
+      totalAmount: 150, outstandingAmount: 150, cancelledAt: null, cancelledBy: null, cancellationReason: null,
+    };
+    api.createInvoice.mockReturnValue(of(replacement));
+    component.createInvoice();
+    fixture.detectChanges();
+    expect(api.createInvoice).toHaveBeenCalledWith(expect.objectContaining({
+      replacesInvoiceId: id,
+      billingPeriod: "2026-12",
+      lines: [{ lineType: "RENT", description: "Tiền thuê", quantity: 1, unitPrice: 150 }],
+    }));
+    expect(component.invoice()?.id).toBe(replacementId);
+    expect(view.textContent).toContain("Xem hóa đơn được thay thế");
+    expect(view.textContent).toContain("Hạn thanh toán sẽ có sau khi phát hành.");
+  });
+
+  it("blocks known active invoices and handles a concurrent replacement conflict", () => {
+    c.invoice.set(cancelledInvoice);
+    api.list.mockReturnValue(of([cancelledInvoice, { ...cancelledInvoice, status: "DRAFT", id: "active" }]));
+    c.prepareReplacement(cancelledInvoice);
+    expect(c.draft.replacesInvoiceId).toBeUndefined();
+    expect(c.error()).toContain("Kỳ đã có hóa đơn chưa hủy");
+
+    api.list.mockReturnValue(of([cancelledInvoice]));
+    c.prepareReplacement(cancelledInvoice);
+    api.createInvoice.mockReturnValue(throwError(() => ({ status: 409 })));
+    c.createInvoice();
+    c.createInvoice();
+    expect(api.createInvoice).toHaveBeenCalledTimes(1);
+    expect(c.replacementConflict()).toBe(true);
+    expect(c.invoice()).toBe(cancelledInvoice);
+    expect(c.error()).toContain("Hãy tra cứu lại lịch sử kỳ");
   });
   it("shows the backend deadline after issuing and offers no date input", () => {
     const fixture = TestBed.createComponent(BillingComponent);

@@ -64,6 +64,8 @@ export class BillingComponent {
   private readonly auth = inject(AuthService, { optional: true });
   readonly isStaff = () => this.auth?.role() === "STAFF";
   readonly roomInvoices = signal<Invoice[]>([]);
+  readonly invoiceHistory = signal<Invoice[]>([]);
+  readonly replacementConflict = signal(false);
 
   findRoomInvoices() {
     this.invoice.set(null);
@@ -144,7 +146,9 @@ export class BillingComponent {
   readonly money = formatVnd;
   tenantName = "";
   selectRoom(s: RoomSelection) {
+    if (this.draft.replacesInvoiceId) return;
     this.roomInvoices.set([]);
+    this.invoiceHistory.set([]);
     this.clearMeterImage();
     this.meter.propertyId = s.propertyId;
     this.meter.roomId = s.roomId;
@@ -159,6 +163,8 @@ export class BillingComponent {
     this.invoice.set(null);
   }
   selectContract(row: ContractSelection | null) {
+    if (this.draft.replacesInvoiceId) return;
+    this.invoiceHistory.set([]);
     this.draft.contractId = "";
     this.draft.tenantUserId = "";
     this.tenantName = "";
@@ -186,7 +192,11 @@ export class BillingComponent {
     this.run(
       this.api.list(this.draft.contractId, this.draft.billingPeriod),
       (rows) => {
-        if (rows.length) this.showInvoice(rows[0]);
+        this.invoiceHistory.set(rows);
+        if (this.draft.replacesInvoiceId) {
+          this.replacementConflict.set(this.replacementUnavailable(rows, this.draft.replacesInvoiceId));
+        }
+        if (rows.length) this.showInvoice(rows.find(row => row.status !== "CANCELLED") ?? rows[0]);
         else this.success.set("Chưa có hóa đơn của hợp đồng trong kỳ này.");
       },
     );
@@ -219,7 +229,7 @@ export class BillingComponent {
     this.clear();
     this.error.set(message);
   }
-  private run<T>(request: Observable<T>, next: (value: T) => void) {
+  private run<T>(request: Observable<T>, next: (value: T) => void, onConflict?: () => void) {
     if (this.busy()) return;
     this.clear();
     this.busy.set(true);
@@ -231,6 +241,10 @@ export class BillingComponent {
       .subscribe({
         next,
         error: (e: HttpErrorResponse) => {
+          if (e.status === 409 && onConflict) {
+            onConflict();
+            return;
+          }
           if (this.isStaff() && [401, 403, 503].includes(e.status)) {
             this.readings.set([]);
             this.invoice.set(null);
@@ -411,13 +425,15 @@ export class BillingComponent {
   }
   createInvoice() {
     const d = this.draft;
+    if (this.isStaff() || this.busy() || this.hasActiveInvoiceForDraft() ||
+        (d.replacesInvoiceId && this.replacementConflict())) return;
     if (
       ![d.propertyId, d.roomId, d.contractId, d.tenantUserId].every((s) =>
         this.validId(s),
       ) ||
       !PERIOD.test(d.billingPeriod)
     )
-      return this.fail("Nhập đủ UUID, kỳ và hạn thanh toán.");
+      return this.fail("Nhập đủ UUID và kỳ hóa đơn.");
     const lines = d.lines.map((l) => ({
       ...l,
       description: l.description.trim(),
@@ -446,7 +462,6 @@ export class BillingComponent {
       return this.fail(
         "Kiểm tra khoản thu: số lượng tối đa 3 số lẻ, đơn giá và thành tiền là số nguyên VND không âm.",
       );
-    this.invoice.set(null);
     this.confirmIssue = false;
     this.run(
       this.api.createInvoice({
@@ -458,10 +473,53 @@ export class BillingComponent {
         lines,
       }),
       (i) => {
+        this.invoiceHistory.update(rows => [i, ...rows.filter(row =>
+          row.id !== i.id && row.contractId === i.contractId && row.billingPeriod === i.billingPeriod)]);
         this.showInvoice(i);
-        this.success.set("Đã tạo hóa đơn nháp.");
+        if (d.replacesInvoiceId) this.exitReplacement();
+        this.success.set(d.replacesInvoiceId ? "Đã tạo bản nháp thay thế." : "Đã tạo hóa đơn nháp.");
       },
+      d.replacesInvoiceId ? () => {
+        this.replacementConflict.set(true);
+        this.fail("Không thể tạo bản thay thế vì hóa đơn hoặc kỳ đã thay đổi. Hãy tra cứu lại lịch sử kỳ.");
+      } : undefined,
     );
+  }
+
+  hasActiveInvoiceForDraft() {
+    return this.invoiceHistory().some(row => row.contractId === this.draft.contractId &&
+      row.billingPeriod === this.draft.billingPeriod && row.status !== "CANCELLED");
+  }
+
+  prepareReplacement(source: Invoice) {
+    if (this.isStaff() || this.busy() || source.status !== "CANCELLED" || source.issueDate || source.paidAmount !== 0) return;
+    this.run(this.api.list(source.contractId, source.billingPeriod), rows => {
+      this.invoiceHistory.set(rows);
+      if (this.replacementUnavailable(rows, source.id)) {
+        return this.fail("Kỳ đã có hóa đơn chưa hủy hoặc bản nháp này đã được thay thế.");
+      }
+      this.tenantName = "";
+      this.replacementConflict.set(false);
+      this.draft = {
+        propertyId: source.propertyId, roomId: source.roomId, contractId: source.contractId,
+        tenantUserId: source.tenantUserId, billingPeriod: source.billingPeriod, replacesInvoiceId: source.id,
+        lines: source.lines.map(({ lineType, description, quantity, unitPrice }) =>
+          ({ lineType, description, quantity, unitPrice })),
+      };
+    });
+  }
+
+  private replacementUnavailable(rows: Invoice[], sourceId: string) {
+    return rows.some(row => row.status !== "CANCELLED" || row.replacesInvoiceId === sourceId)
+      || !rows.some(row => row.id === sourceId);
+  }
+
+  exitReplacement() {
+    this.draft = {
+      propertyId: "", roomId: "", contractId: "", tenantUserId: "",
+      billingPeriod: this.draft.billingPeriod, lines: [newLine()],
+    };
+    this.replacementConflict.set(false);
   }
   lookupInvoice(id: string = this.invoiceId) {
     if (!this.validId(id))
@@ -474,6 +532,11 @@ export class BillingComponent {
   }
   private showInvoice(i: Invoice) {
     this.invoice.set(i);
+    this.invoiceHistory.update(rows => {
+      if (rows.some(row => row.id === i.id)) return rows.map(row => row.id === i.id ? i : row);
+      return rows.some(row => row.contractId === i.contractId && row.billingPeriod === i.billingPeriod)
+        ? [i, ...rows] : rows;
+    });
     this.invoiceId = i.id;
     this.cancellationReason = "";
     this.confirmCancellation = false;

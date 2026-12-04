@@ -190,13 +190,19 @@
       </section>
     } @else {
       <section class="panel">
-        <h2>Tạo hóa đơn nháp</h2>
+        <h2>{{ draft.replacesInvoiceId ? "Tạo bản nháp thay thế" : "Tạo hóa đơn nháp" }}</h2>
+        @if (draft.replacesInvoiceId) {
+          <p>Thay thế bản nháp đã hủy {{ draft.replacesInvoiceId }} · Kỳ {{ draft.billingPeriod }}</p>
+          <button type="button" [disabled]="busy()" (click)="exitReplacement()">Thoát lập bản thay thế</button>
+        } @else {
         <p>
           Chọn hợp đồng đang hoạt động. Phòng, người thuê và tiền thuê được lấy từ
           dữ liệu thực tế.
         </p>
+        }
         <form #invoiceForm="ngForm" (ngSubmit)="createInvoice()">
           <fieldset [disabled]="busy()">
+            @if (!draft.replacesInvoiceId) {
             <div class="fields">
               <app-contract-picker
                 [roomId]="draft.roomId"
@@ -214,9 +220,11 @@
                   type="month"
                   name="period"
                   [(ngModel)]="draft.billingPeriod"
+                  (ngModelChange)="invoiceHistory.set([])"
                   required
               /></label>
             </div>
+            }
             <p>Hạn thanh toán được xác định khi phát hành hóa đơn.</p>
             <h3>Khoản thu</h3>
             @for (line of draft.lines; track line; let i = $index) {
@@ -286,12 +294,14 @@
                 [disabled]="
                   invoiceForm.invalid ||
                   busy() ||
+                  hasActiveInvoiceForDraft() ||
+                  (draft.replacesInvoiceId && replacementConflict()) ||
                   !draft.contractId ||
                   !draft.tenantUserId ||
                   previewTotal() === null
                 "
               >
-                Tạo hóa đơn nháp
+                {{ draft.replacesInvoiceId ? "Tạo bản thay thế" : "Tạo hóa đơn nháp" }}
               </button>
             </div>
           </fieldset>
@@ -309,6 +319,14 @@
       >
         Tra cứu hóa đơn theo hợp đồng và kỳ
       </button>
+      @if (invoiceHistory().length) {
+        <h3>Lịch sử hóa đơn cùng kỳ</h3>
+        @for (row of invoiceHistory(); track row.id) {
+          <button type="button" [disabled]="busy()" (click)="lookupInvoice(row.id)">
+            {{ labels[row.status] }} · {{ row.id }}
+          </button>
+        }
+      }
       }
       @if (invoice(); as inv) {
         <div class="invoice-meta">
@@ -327,9 +345,18 @@
           }
           <span>Mã: {{ inv.id }}</span>
         </div>
+        @if (inv.replacesInvoiceId) {
+          <button type="button" [disabled]="busy()" (click)="lookupInvoice(inv.replacesInvoiceId)">
+            Xem hóa đơn được thay thế
+          </button>
+        }
         @if (inv.status === "CANCELLED" && inv.cancelledAt) {
           <p>Đã hủy lúc {{ inv.cancelledAt | date: "dd/MM/yyyy HH:mm" : "+0700" }} (UTC+7)</p>
           <p>Lý do hủy: {{ inv.cancellationReason }}</p>
+          <p>Người hủy: {{ inv.cancelledBy }}</p>
+        }
+        @if (!isStaff() && inv.status === "CANCELLED" && !inv.issueDate && inv.paidAmount === 0) {
+          <button type="button" [disabled]="busy()" (click)="prepareReplacement(inv)">Lập bản nháp thay thế</button>
         }
         <div class="totals">
           <div>
