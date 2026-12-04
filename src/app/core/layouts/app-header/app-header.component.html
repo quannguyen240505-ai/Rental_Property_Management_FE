@@ -88,6 +88,15 @@
           </a>
         }
 
+        @if (auth.role() === "STAFF") {
+          <a
+            class="rp-header__desktop-link"
+            routerLink="/staff/billing"
+            [class.is-current]="isActive('/staff/billing')"
+            [attr.aria-current]="isActive('/staff/billing') ? 'page' : null"
+          >Tài chính</a>
+        }
+
         @if (auth.role() === "OWNER" || auth.role() === "STAFF") {
           <a
             class="rp-header__desktop-link"
@@ -252,6 +261,10 @@
                 <a routerLink="/owner/contracts" (click)="closeMenu()">
                   Quản lý hợp đồng
                 </a>
+              }
+
+              @if (auth.role() === "STAFF") {
+                <a routerLink="/staff/billing" (click)="closeMenu()">Tài chính</a>
               }
 
               @if (auth.role() === "OWNER" || auth.role() === "STAFF") {

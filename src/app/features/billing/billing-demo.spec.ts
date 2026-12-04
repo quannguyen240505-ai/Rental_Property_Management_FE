@@ -2,6 +2,7 @@ import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { vi } from "vitest";
 import { BillingComponent } from "./billing.component";
+import { AuthService } from "../../core/auth/auth.service";
 import { BillingService } from "./billing.service";
 import { parseVnd } from "../../shared/vnd-money.directive";
 describe("Billing financial regression", () => {
@@ -13,7 +14,10 @@ describe("Billing financial regression", () => {
   beforeEach(() => {
     api.createInvoice.mockClear();
     TestBed.configureTestingModule({
-      providers: [{ provide: BillingService, useValue: api }],
+      providers: [
+        { provide: BillingService, useValue: api },
+        { provide: AuthService, useValue: { role: () => "OWNER" } },
+      ],
     }).overrideComponent(BillingComponent, { set: { template: "" } });
     c = TestBed.createComponent(BillingComponent).componentInstance;
   });

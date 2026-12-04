@@ -2,7 +2,11 @@
   <header>
     <p class="eyebrow">QUẢN LÝ TÀI CHÍNH</p>
     <h1>Hóa đơn &amp; điện nước</h1>
-    <p>Ghi chỉ số, lập hóa đơn và theo dõi công nợ theo kỳ.</p>
+    @if (isStaff()) {
+      <p>Ghi chỉ số, tra cứu hóa đơn và theo dõi công nợ trong khu được phân công.</p>
+    } @else {
+      <p>Ghi chỉ số, lập hóa đơn và theo dõi công nợ theo kỳ.</p>
+    }
   </header>
   <app-debt-summary [refresh]="debtRefresh()" />
 
@@ -172,122 +176,137 @@
       }
     </section>
   } @else {
-    <section class="panel">
-      <h2>Tạo hóa đơn nháp</h2>
-      <p>
-        Chọn hợp đồng đang hoạt động. Phòng, người thuê và tiền thuê được lấy từ
-        dữ liệu thực tế.
-      </p>
-      <form #invoiceForm="ngForm" (ngSubmit)="createInvoice()">
-        <fieldset [disabled]="busy()">
-          <div class="fields">
-            <app-contract-picker
-              [roomId]="draft.roomId"
-              [value]="draft.contractId"
-              [disabled]="busy()"
-              [activeOnly]="true"
-              (selection)="selectContract($event)"
-            ></app-contract-picker>
-            <p>
-              Người thuê:
-              <strong>{{ tenantName || "Chọn hợp đồng để tự điền" }}</strong>
-            </p>
-            <label
-              >Kỳ hóa đơn<input
-                type="month"
-                name="period"
-                [(ngModel)]="draft.billingPeriod"
-                required
-            /></label>
-            <label
-              >Hạn thanh toán<input
-                type="date"
-                name="due"
-                [(ngModel)]="draft.dueDate"
-                required
-            /></label>
-          </div>
-          <h3>Khoản thu</h3>
-          @for (line of draft.lines; track line; let i = $index) {
-            <div class="line">
+    @if (isStaff()) {
+      <section class="panel">
+        <h2>Hóa đơn theo phòng</h2>
+        <app-room-picker [propertyId]="draft.propertyId" [roomId]="draft.roomId" [disabled]="busy()" (selection)="selectRoom($event)" />
+        <label>Kỳ hóa đơn <input type="month" [(ngModel)]="draft.billingPeriod" /></label>
+        <button type="button" [disabled]="busy() || !draft.roomId" (click)="findRoomInvoices()">Tra cứu</button>
+        @for (row of roomInvoices(); track row.id) {
+          <button type="button" [disabled]="busy()" (click)="lookupInvoice(row.id)">
+            {{ labels[row.status] }} · {{ money(row.totalAmount) }} đ · {{ row.id }}
+          </button>
+        }
+      </section>
+    } @else {
+      <section class="panel">
+        <h2>Tạo hóa đơn nháp</h2>
+        <p>
+          Chọn hợp đồng đang hoạt động. Phòng, người thuê và tiền thuê được lấy từ
+          dữ liệu thực tế.
+        </p>
+        <form #invoiceForm="ngForm" (ngSubmit)="createInvoice()">
+          <fieldset [disabled]="busy()">
+            <div class="fields">
+              <app-contract-picker
+                [roomId]="draft.roomId"
+                [value]="draft.contractId"
+                [disabled]="busy()"
+                [activeOnly]="true"
+                (selection)="selectContract($event)"
+              ></app-contract-picker>
+              <p>
+                Người thuê:
+                <strong>{{ tenantName || "Chọn hợp đồng để tự điền" }}</strong>
+              </p>
               <label
-                >Loại<select [name]="'type' + i" [(ngModel)]="line.lineType">
-                  <option value="RENT">Tiền thuê</option>
-                  <option value="ELECTRICITY">Điện</option>
-                  <option value="WATER">Nước</option>
-                  <option value="SERVICE_FEE">Phí dịch vụ</option>
-                  <option value="OTHER">Khác</option>
-                </select></label
-              >
-              <label
-                >Nội dung<input
-                  [name]="'desc' + i"
-                  [(ngModel)]="line.description"
-                  maxlength="255"
+                >Kỳ hóa đơn<input
+                  type="month"
+                  name="period"
+                  [(ngModel)]="draft.billingPeriod"
                   required
               /></label>
               <label
-                >Số lượng<input
-                  type="number"
-                  min="0"
-                  step="0.001"
-                  [name]="'quantity' + i"
-                  [(ngModel)]="line.quantity"
+                >Hạn thanh toán<input
+                  type="date"
+                  name="due"
+                  [(ngModel)]="draft.dueDate"
                   required
               /></label>
-              <label
-                >Đơn giá (đ)<input
-                  type="text"
-                  inputmode="numeric"
-                  vndMoney
-                  [name]="'price' + i"
-                  [(ngModel)]="line.unitPrice"
-                  required
-              /></label>
+            </div>
+            <h3>Khoản thu</h3>
+            @for (line of draft.lines; track line; let i = $index) {
+              <div class="line">
+                <label
+                  >Loại<select [name]="'type' + i" [(ngModel)]="line.lineType">
+                    <option value="RENT">Tiền thuê</option>
+                    <option value="ELECTRICITY">Điện</option>
+                    <option value="WATER">Nước</option>
+                    <option value="SERVICE_FEE">Phí dịch vụ</option>
+                    <option value="OTHER">Khác</option>
+                  </select></label
+                >
+                <label
+                  >Nội dung<input
+                    [name]="'desc' + i"
+                    [(ngModel)]="line.description"
+                    maxlength="255"
+                    required
+                /></label>
+                <label
+                  >Số lượng<input
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    [name]="'quantity' + i"
+                    [(ngModel)]="line.quantity"
+                    required
+                /></label>
+                <label
+                  >Đơn giá (đ)<input
+                    type="text"
+                    inputmode="numeric"
+                    vndMoney
+                    [name]="'price' + i"
+                    [(ngModel)]="line.unitPrice"
+                    required
+                /></label>
+                <button
+                  type="button"
+                  [disabled]="draft.lines.length === 1"
+                  (click)="removeLine(i)"
+                >
+                  Xóa
+                </button>
+              </div>
+            }
+            <div class="actions">
               <button
                 type="button"
-                [disabled]="draft.lines.length === 1"
-                (click)="removeLine(i)"
+                [disabled]="draft.lines.length >= 100"
+                (click)="addLine()"
               >
-                Xóa
+                + Thêm khoản thu</button
+              ><strong
+                >Tạm tính:
+                {{
+                  previewTotal() === null
+                    ? "Kiểm tra đơn giá / số lượng"
+                    : money(previewTotal()!) + " đ"
+                }}</strong
+              ><small
+                >VND: nhập 1800000 hoặc 1.800.000. Không nhập số thập phân.</small
+              ><button
+                class="primary"
+                type="submit"
+                [disabled]="
+                  invoiceForm.invalid ||
+                  busy() ||
+                  !draft.contractId ||
+                  !draft.tenantUserId ||
+                  previewTotal() === null
+                "
+              >
+                Tạo hóa đơn nháp
               </button>
             </div>
-          }
-          <div class="actions">
-            <button
-              type="button"
-              [disabled]="draft.lines.length >= 100"
-              (click)="addLine()"
-            >
-              + Thêm khoản thu</button
-            ><strong
-              >Tạm tính:
-              {{
-                previewTotal() === null
-                  ? "Kiểm tra đơn giá / số lượng"
-                  : money(previewTotal()!) + " đ"
-              }}</strong
-            ><small
-              >VND: nhập 1800000 hoặc 1.800.000. Không nhập số thập phân.</small
-            ><button
-              class="primary"
-              type="submit"
-              [disabled]="
-                invoiceForm.invalid ||
-                busy() ||
-                !draft.contractId ||
-                !draft.tenantUserId ||
-                previewTotal() === null
-              "
-            >
-              Tạo hóa đơn nháp
-            </button>
-          </div>
-        </fieldset>
-      </form>
-    </section>
+          </fieldset>
+        </form>
+      </section>
+    }
     <section class="panel">
       <h2>Tra cứu hóa đơn</h2>
+      @if (!isStaff()) {
       <p>Chọn hợp đồng và kỳ hóa đơn ở trên để xem hóa đơn đã tạo.</p>
       <button
         type="button"
@@ -296,6 +315,7 @@
       >
         Tra cứu hóa đơn theo hợp đồng và kỳ
       </button>
+      }
       @if (invoice(); as inv) {
         <div class="invoice-meta">
           <span
@@ -341,19 +361,19 @@
         <app-payment-history
           [invoiceId]="inv.id"
           [refresh]="debtRefresh()"
-          [showReference]="true"
+          [showReference]="!isStaff()"
         />
         @if (
-          inv.status === "ISSUED" ||
+          !isStaff() && (inv.status === "ISSUED" ||
           inv.status === "PARTIALLY_PAID" ||
-          inv.status === "OVERDUE"
+          inv.status === "OVERDUE")
         ) {
           <app-manual-invoice-payment
             [invoice]="inv"
             (paymentRecorded)="onPaymentRecorded($event)"
           />
         }
-        @if (inv.status === "DRAFT") {
+        @if (!isStaff() && inv.status === "DRAFT") {
           <div class="actions">
             <label class="check"
               ><input

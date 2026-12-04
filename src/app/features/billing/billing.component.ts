@@ -18,6 +18,7 @@ import {
   ContractPickerComponent,
   ContractSelection,
 } from "../../shared/contract-picker.component";
+import { AuthService } from "../../core/auth/auth.service";
 import { BillingService } from "./billing.service";
 import {
   Invoice,
@@ -58,6 +59,19 @@ const newLine = (): InvoiceLineRequest => ({
   styleUrl: "./billing.component.css",
 })
 export class BillingComponent {
+  private readonly auth = inject(AuthService, { optional: true });
+  readonly isStaff = () => this.auth?.role() === "STAFF";
+  readonly roomInvoices = signal<Invoice[]>([]);
+
+  findRoomInvoices() {
+    this.invoice.set(null);
+    this.roomInvoices.set([]);
+    this.run(this.api.listByRoom(this.draft.roomId, this.draft.billingPeriod), (rows) => {
+      this.roomInvoices.set(rows);
+      if (!rows.length) this.success.set("Chưa có hóa đơn của phòng trong kỳ này.");
+    });
+  }
+
   private readonly api = inject(BillingService);
   private readonly destroyRef = inject(DestroyRef);
   readonly meterImage = signal<File | null>(null);
@@ -125,6 +139,7 @@ export class BillingComponent {
   readonly money = formatVnd;
   tenantName = "";
   selectRoom(s: RoomSelection) {
+    this.roomInvoices.set([]);
     this.clearMeterImage();
     this.meter.propertyId = s.propertyId;
     this.meter.roomId = s.roomId;
@@ -209,6 +224,11 @@ export class BillingComponent {
       .subscribe({
         next,
         error: (e: HttpErrorResponse) => {
+          if (this.isStaff() && [401, 403, 503].includes(e.status)) {
+            this.readings.set([]);
+            this.invoice.set(null);
+            this.roomInvoices.set([]);
+          }
           const fallback: Record<number, string> = {
             0: "Không kết nối được máy chủ.",
             400: "Dữ liệu không hợp lệ.",
@@ -217,6 +237,7 @@ export class BillingComponent {
             404: "Không tìm thấy dữ liệu hoặc API.",
             409: "Dữ liệu bị trùng hoặc trạng thái không hợp lệ.",
             413: "Ảnh vượt giới hạn dung lượng hoặc kích thước.",
+            503: "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại.",
             415: "File không phải ảnh JPG hoặc PNG hợp lệ.",
           };
           const detail = e.error?.message || e.error?.detail;
@@ -436,12 +457,12 @@ export class BillingComponent {
       },
     );
   }
-  lookupInvoice() {
-    if (!this.validId(this.invoiceId))
+  lookupInvoice(id: string = this.invoiceId) {
+    if (!this.validId(id))
       return this.fail("Nhập UUID hóa đơn hợp lệ.");
     this.invoice.set(null);
     this.confirmIssue = false;
-    this.run(this.api.invoice(this.invoiceId.trim()), (i) =>
+    this.run(this.api.invoice(id.trim()), (i) =>
       this.showInvoice(i),
     );
   }

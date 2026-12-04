@@ -15,6 +15,7 @@ import {
   guestGuard,
   ownerGuard,
   tenantGuard,
+  staffBillingGuard,
 } from "./core/auth/auth.guard";
 
 export const routes: Routes = [
@@ -72,6 +73,13 @@ export const routes: Routes = [
       import("./features/billing/billing.component").then(
         (m) => m.BillingComponent,
       ),
+  },
+
+  {
+    path: "staff/billing",
+    canActivate: [staffBillingGuard],
+    loadComponent: () =>
+      import("./features/billing/billing.component").then((m) => m.BillingComponent),
   },
 
   {

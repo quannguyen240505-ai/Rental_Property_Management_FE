@@ -67,6 +67,11 @@ export class BillingService {
       params: { contractId, period },
     });
   }
+  listByRoom(roomId: string, period: string) {
+    return this.http.get<Invoice[]>("/api/invoices", {
+      params: { roomId, period },
+    });
+  }
   private readonly http = inject(HttpClient);
   createReading(body: MeterReadingRequest) {
     return this.http.post<MeterReading>("/api/meter-readings", body);
