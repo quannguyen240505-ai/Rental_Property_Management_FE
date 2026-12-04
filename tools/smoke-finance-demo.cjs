@@ -174,6 +174,7 @@ const server = http.createServer((req, res) => {
       result = contract;
     } else if (p === "/api/contracts/" + ids.contract) result = contract;
     else if (p === "/api/invoices" && method === "POST") {
+      assert.equal(Object.hasOwn(body, "dueDate"), false);
       assert.equal(
         body.lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0),
         2550000,
@@ -183,6 +184,8 @@ const server = http.createServer((req, res) => {
         ...body,
         id: ids.invoice,
         status: "DRAFT",
+        issueDate: null,
+        dueDate: null,
         totalAmount: 2550000,
         paidAmount: 0,
         outstandingAmount: 2550000,
@@ -190,6 +193,8 @@ const server = http.createServer((req, res) => {
       result = invoice;
     } else if (p.endsWith("/issue")) {
       invoice.status = "ISSUED";
+      invoice.issueDate = "2026-12-04";
+      invoice.dueDate = "2026-12-09";
       result = invoice;
     } else if (p === "/api/invoices") result = invoice ? [invoice] : [];
     else if (
@@ -296,7 +301,8 @@ const server = http.createServer((req, res) => {
   await page.goto("http://127.0.0.1:4300/owner/billing");
   await page.getByRole("button", { name: "Hóa đơn", exact: true }).click();
   await page.getByLabel("Hợp đồng và người thuê").selectOption(ids.contract);
-  await page.getByLabel("Hạn thanh toán").fill("2026-12-15");
+  assert.equal(await page.locator('form input[type="date"]').count(), 0);
+  await page.getByText("Hạn thanh toán được xác định khi phát hành hóa đơn.").waitFor();
   await page
     .getByRole("button", { name: "+ Thêm khoản thu", exact: true })
     .click();
@@ -324,9 +330,11 @@ const server = http.createServer((req, res) => {
   await page
     .getByRole("button", { name: "Tạo hóa đơn nháp", exact: true })
     .click();
+  await page.getByText("Hạn thanh toán sẽ có sau khi phát hành.").waitFor();
   await page.getByLabel("Xác nhận phát hành hóa đơn này").check();
   await page.getByRole("button", { name: "Phát hành", exact: true }).click();
   await page.getByText("Đã phát hành hóa đơn.", { exact: true }).waitFor();
+  await page.getByText("Hạn: 09/12/2026", { exact: true }).waitFor();
   await page.getByLabel("Số tiền (đ)", { exact: true }).fill("1.000.000");
   await page
     .getByLabel("Mã phiếu tiền mặt / mã giao dịch ngân hàng")

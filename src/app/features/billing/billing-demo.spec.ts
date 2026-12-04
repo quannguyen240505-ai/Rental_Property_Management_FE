@@ -1,15 +1,21 @@
 import { TestBed } from "@angular/core/testing";
+import { provideHttpClient } from "@angular/common/http";
 import { of } from "rxjs";
 import { vi } from "vitest";
 import { BillingComponent } from "./billing.component";
 import { AuthService } from "../../core/auth/auth.service";
 import { BillingService } from "./billing.service";
+import type { Invoice, InvoiceRequest } from "./billing.models";
 import { parseVnd } from "../../shared/vnd-money.directive";
 describe("Billing financial regression", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   let c: BillingComponent;
   const api = {
-    createInvoice: vi.fn().mockReturnValue(of({ id, status: "DRAFT" })),
+    createInvoice: vi.fn<(request: InvoiceRequest) => unknown>()
+      .mockReturnValue(of({ id, status: "DRAFT" })),
+    issue: vi.fn(),
+    debts: vi.fn().mockReturnValue(of({})),
+    paymentHistory: vi.fn().mockReturnValue(of([])),
   };
   beforeEach(() => {
     api.createInvoice.mockClear();
@@ -17,9 +23,48 @@ describe("Billing financial regression", () => {
       providers: [
         { provide: BillingService, useValue: api },
         { provide: AuthService, useValue: { role: () => "OWNER" } },
+        provideHttpClient(),
       ],
-    }).overrideComponent(BillingComponent, { set: { template: "" } });
+    });
     c = TestBed.createComponent(BillingComponent).componentInstance;
+  });
+  it("shows the backend deadline after issuing and offers no date input", () => {
+    const fixture = TestBed.createComponent(BillingComponent);
+    const component = fixture.componentInstance;
+    component.tab = "invoice";
+    const draft: Invoice = {
+      id,
+      propertyId: id,
+      roomId: id,
+      contractId: id,
+      tenantUserId: id,
+      billingPeriod: "2026-12",
+      status: "DRAFT",
+      issueDate: null,
+      dueDate: null,
+      createdBy: id,
+      createdAt: "2026-12-01T00:00:00",
+      totalAmount: 100,
+      paidAmount: 0,
+      outstandingAmount: 100,
+      lines: [],
+    };
+    component.invoice.set(draft);
+    fixture.detectChanges();
+
+    const view = fixture.nativeElement as HTMLElement;
+    expect(view.querySelector('input[type="date"]')).toBeNull();
+    expect(view.textContent).toContain("Hạn thanh toán sẽ có sau khi phát hành.");
+
+    api.issue.mockReturnValue(of({
+      ...draft, status: "ISSUED", issueDate: "2026-12-04", dueDate: "2026-12-09",
+    }));
+    component.confirmIssue = true;
+    component.issueInvoice();
+    fixture.detectChanges();
+
+    expect(api.issue).toHaveBeenCalledWith(id);
+    expect(view.textContent).toContain("Hạn: 09/12/2026");
   });
   it("calculates screenshot example as 2,550,000 VND and sends the same integer amounts", () => {
     c.draft = {
@@ -28,7 +73,6 @@ describe("Billing financial regression", () => {
       contractId: id,
       tenantUserId: id,
       billingPeriod: "2026-12",
-      dueDate: "2026-12-10",
       lines: [
         {
           lineType: "RENT",
@@ -52,6 +96,7 @@ describe("Billing financial regression", () => {
     };
     expect(c.previewTotal()).toBe(2550000);
     c.createInvoice();
+    expect(api.createInvoice.mock.calls[0][0]).not.toHaveProperty("dueDate");
     expect(api.createInvoice).toHaveBeenCalledWith(
       expect.objectContaining({
         lines: expect.arrayContaining([

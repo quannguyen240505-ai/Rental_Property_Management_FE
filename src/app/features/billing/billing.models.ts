@@ -15,10 +15,10 @@ export interface InvoiceLineRequest {
 export interface InvoiceLine extends InvoiceLineRequest { id: string; amount: number; }
 export interface InvoiceRequest {
   propertyId: string; roomId: string; contractId: string; tenantUserId: string;
-  billingPeriod: string; dueDate: string; lines: InvoiceLineRequest[];
+  billingPeriod: string; lines: InvoiceLineRequest[];
 }
 export interface Invoice extends Omit<InvoiceRequest, 'lines'> {
-  id: string; status: InvoiceStatus; issueDate: string | null;
+  id: string; status: InvoiceStatus; issueDate: string | null; dueDate: string | null;
   cancelledBy?: string | null; cancelledAt?: string | null; cancellationReason?: string | null;
   totalAmount: number; paidAmount: number; outstandingAmount: number;
   createdBy: string; createdAt: string; lines: InvoiceLine[];

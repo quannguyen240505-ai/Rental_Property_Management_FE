@@ -18,7 +18,7 @@ describe('BillingService', () => {
     api.readings(id,'2026-11').subscribe();const req=http.expectOne(r=>r.url==='/api/meter-readings');expect(req.request.method).toBe('GET');expect(req.request.params.get('roomId')).toBe(id);expect(req.request.params.get('period')).toBe('2026-11');req.flush([]);
   });
   it('creates a draft with invoice lines', () => {
-    const body: InvoiceRequest={propertyId:id,roomId:id,contractId:id,tenantUserId:id,billingPeriod:'2026-11',dueDate:'2026-12-10',lines:[{lineType:'RENT',description:'Rent',quantity:1,unitPrice:1000000}]};
+    const body: InvoiceRequest={propertyId:id,roomId:id,contractId:id,tenantUserId:id,billingPeriod:'2026-11',lines:[{lineType:'RENT',description:'Rent',quantity:1,unitPrice:1000000}]};
     api.createInvoice(body).subscribe();const req=http.expectOne('/api/invoices');expect(req.request.method).toBe('POST');expect(req.request.body).toEqual(body);req.flush({});
   });
   it('looks up by invoice ID', () => {api.invoice(id).subscribe();const req=http.expectOne(`/api/invoices/${id}`);expect(req.request.method).toBe('GET');req.flush({});});

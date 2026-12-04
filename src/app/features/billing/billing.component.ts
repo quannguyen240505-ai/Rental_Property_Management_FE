@@ -133,7 +133,6 @@ export class BillingComponent {
     contractId: "",
     tenantUserId: "",
     billingPeriod: currentMonth(),
-    dueDate: "",
     lines: [newLine()],
   };
   readonly money = formatVnd;
@@ -274,7 +273,7 @@ export class BillingComponent {
         (n) => Number.isSafeInteger(n) && n >= 0,
       )
     )
-      return this.fail("Kiểm tra UUID, kỳ và chỉ số nguyên không âm.");
+      return this.fail("Nhập đủ UUID và kỳ hóa đơn.");
     if (m.currentReading < m.previousReading)
       return this.fail(
         "Chỉ số mới không được nhỏ hơn chỉ số cũ. Nếu thay công tơ, hãy nhập chỉ số theo quy định thay công tơ.",
@@ -410,8 +409,7 @@ export class BillingComponent {
       ![d.propertyId, d.roomId, d.contractId, d.tenantUserId].every((s) =>
         this.validId(s),
       ) ||
-      !PERIOD.test(d.billingPeriod) ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(d.dueDate)
+      !PERIOD.test(d.billingPeriod)
     )
       return this.fail("Nhập đủ UUID, kỳ và hạn thanh toán.");
     const lines = d.lines.map((l) => ({

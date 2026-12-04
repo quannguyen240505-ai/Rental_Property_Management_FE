@@ -216,14 +216,8 @@
                   [(ngModel)]="draft.billingPeriod"
                   required
               /></label>
-              <label
-                >Hạn thanh toán<input
-                  type="date"
-                  name="due"
-                  [(ngModel)]="draft.dueDate"
-                  required
-              /></label>
             </div>
+            <p>Hạn thanh toán được xác định khi phát hành hóa đơn.</p>
             <h3>Khoản thu</h3>
             @for (line of draft.lines; track line; let i = $index) {
               <div class="line">
@@ -322,8 +316,13 @@
             >Trạng thái:
             <strong>{{ labels[inv.status] || inv.status }}</strong></span
           ><span>Kỳ: {{ inv.billingPeriod }}</span
-          ><span>Hạn: {{ inv.dueDate }}</span
-          ><span>Mã: {{ inv.id }}</span>
+          >
+          @if (inv.dueDate) {
+            <span>Hạn: {{ inv.dueDate | date: "dd/MM/yyyy" }}</span>
+          } @else if (inv.status === "DRAFT") {
+            <span>Hạn thanh toán sẽ có sau khi phát hành.</span>
+          }
+          <span>Mã: {{ inv.id }}</span>
         </div>
         @if (inv.status === "CANCELLED" && inv.cancelledAt) {
           <p>Đã hủy lúc {{ inv.cancelledAt | date: "dd/MM/yyyy HH:mm" : "+0700" }} (UTC+7)</p>

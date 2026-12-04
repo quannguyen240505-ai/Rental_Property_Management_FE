@@ -77,7 +77,9 @@ import { formatVnd } from "../../shared/vnd-money.directive";
     @if (selected(); as i) {
       <section>
         <h2>Chi tiết hóa đơn kỳ {{ i.billingPeriod }}</h2>
-        <p>Hạn thanh toán: {{ i.dueDate | date: "dd/MM/yyyy" }}</p>
+        @if (i.dueDate) {
+          <p>Hạn thanh toán: {{ i.dueDate | date: "dd/MM/yyyy" }}</p>
+        }
         <table>
           <thead>
             <tr>
