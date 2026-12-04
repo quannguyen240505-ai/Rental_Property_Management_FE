@@ -1,3 +1,4 @@
+import { pricingGuard } from './features/pricing/pricing.guard';
 import { paymentGuard } from "./features/payment/payment.guard";
 import { customerViewingGuard } from "./features/viewing/viewing.guard";
 
@@ -19,6 +20,11 @@ import {
 } from "./core/auth/auth.guard";
 
 export const routes: Routes = [
+  {
+    path: "pricing",
+    canActivate: [pricingGuard],
+    loadComponent: () => import("./features/pricing/pricing.component").then(m => m.PricingComponent),
+  },
   {
     path: "viewings/new/:roomId",
     canActivate: [customerViewingGuard],

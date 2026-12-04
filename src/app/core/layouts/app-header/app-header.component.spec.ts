@@ -80,6 +80,17 @@ describe("AppHeaderComponent", () => {
     }
   });
 
+  it("shows pricing navigation only for OWNER and STAFF", () => {
+    const root: HTMLElement = fixture.nativeElement;
+    for (const candidate of ["OWNER", "STAFF", "CUSTOMER", "TENANT"]) {
+      role.set(candidate); fixture.detectChanges();
+      if (!fixture.componentInstance.menuOpen()) { root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click(); fixture.detectChanges(); }
+      const permitted = candidate === "OWNER" || candidate === "STAFF";
+      expect(!!root.querySelector('.rp-header__desktop-link[href="/pricing"]')).toBe(permitted);
+      expect(!!root.querySelector('#rp-account-menu a[href="/pricing"]')).toBe(permitted);
+    }
+  });
+
   it("hides notification badge when unread count is zero", () => {
     expect(fixture.nativeElement.querySelector(".rp-header__badge")).toBeNull();
   });

@@ -1,8 +1,14 @@
+import { pricingGuard } from './features/pricing/pricing.guard';
 import { describe, expect, it } from "vitest";
 import { ownerGuard, tenantGuard } from "./core/auth/auth.guard";
 import { routes } from "./routes";
 
 describe("Application routing after foundation refactor", () => {
+  it("protects and lazy-loads the pricing route", () => {
+    const pricing = routes.find(route => route.path === "pricing");
+    expect(pricing?.canActivate).toContain(pricingGuard);
+    expect(pricing?.loadComponent).toBeTypeOf("function");
+  });
   it("giữ URL và guard của hai dashboard", () => {
     const owner = routes.find((route) => route.path === "owner");
     const tenant = routes.find((route) => route.path === "tenant");
