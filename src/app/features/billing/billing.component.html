@@ -325,6 +325,10 @@
           ><span>Hạn: {{ inv.dueDate }}</span
           ><span>Mã: {{ inv.id }}</span>
         </div>
+        @if (inv.status === "CANCELLED" && inv.cancelledAt) {
+          <p>Đã hủy lúc {{ inv.cancelledAt | date: "dd/MM/yyyy HH:mm" : "+0700" }} (UTC+7)</p>
+          <p>Lý do hủy: {{ inv.cancellationReason }}</p>
+        }
         <div class="totals">
           <div>
             Tổng tiền<strong>{{ money(inv.totalAmount) }} đ</strong>
@@ -364,7 +368,7 @@
           [showReference]="!isStaff()"
         />
         @if (
-          !isStaff() && (inv.status === "ISSUED" ||
+          !isStaff() && inv.outstandingAmount > 0 && (inv.status === "ISSUED" ||
           inv.status === "PARTIALLY_PAID" ||
           inv.status === "OVERDUE")
         ) {
@@ -390,6 +394,19 @@
             >
               Phát hành
             </button>
+          </div>
+          <div class="actions">
+            <label>
+              Lý do hủy
+              <textarea [(ngModel)]="cancellationReason" maxlength="500" [disabled]="busy()"></textarea>
+            </label>
+            <label class="check">
+              <input type="checkbox" [(ngModel)]="confirmCancellation" [disabled]="busy()" />
+              Xác nhận hủy hóa đơn nháp
+            </label>
+            <button type="button"
+              [disabled]="busy() || !confirmCancellation || !cancellationReason.trim()"
+              (click)="cancelInvoice()">Hủy hóa đơn</button>
           </div>
         }
       }

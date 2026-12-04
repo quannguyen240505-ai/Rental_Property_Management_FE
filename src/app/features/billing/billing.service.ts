@@ -101,6 +101,9 @@ export class BillingService {
   invoice(id: string) {
     return this.http.get<Invoice>(`/api/invoices/${encodeURIComponent(id)}`);
   }
+  cancel(id: string, reason: string) {
+    return this.http.post<Invoice>("/api/invoices/" + encodeURIComponent(id) + "/cancel", { reason });
+  }
   issue(id: string) {
     return this.http.post<Invoice>(
       `/api/invoices/${encodeURIComponent(id)}/issue`,

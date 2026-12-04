@@ -19,6 +19,7 @@ export interface InvoiceRequest {
 }
 export interface Invoice extends Omit<InvoiceRequest, 'lines'> {
   id: string; status: InvoiceStatus; issueDate: string | null;
+  cancelledBy?: string | null; cancelledAt?: string | null; cancellationReason?: string | null;
   totalAmount: number; paidAmount: number; outstandingAmount: number;
   createdBy: string; createdAt: string; lines: InvoiceLine[];
 }

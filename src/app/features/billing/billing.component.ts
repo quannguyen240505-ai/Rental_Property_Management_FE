@@ -188,6 +188,8 @@ export class BillingComponent {
   }
   invoiceId = "";
   confirmIssue = false;
+  cancellationReason = "";
+  confirmCancellation = false;
   readonly labels: Record<string, string> = {
     ELECTRICITY: "Điện",
     WATER: "Nước",
@@ -469,8 +471,22 @@ export class BillingComponent {
   private showInvoice(i: Invoice) {
     this.invoice.set(i);
     this.invoiceId = i.id;
+    this.cancellationReason = "";
+    this.confirmCancellation = false;
     this.confirmIssue = false;
   }
+  cancelInvoice() {
+    const invoice = this.invoice();
+    const reason = this.cancellationReason.trim();
+    if (this.isStaff() || !invoice || invoice.status !== "DRAFT" ||
+        !this.confirmCancellation || !reason || reason.length > 500) return;
+    this.run(this.api.cancel(invoice.id, reason), (result) => {
+      this.showInvoice(result);
+      this.success.set("Đã hủy hóa đơn nháp.");
+      this.debtRefresh.update((n) => n + 1);
+    });
+  }
+
   issueInvoice() {
     const i = this.invoice();
     if (!i || i.status !== "DRAFT" || !this.confirmIssue) return;
