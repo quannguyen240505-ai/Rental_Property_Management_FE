@@ -24,6 +24,7 @@ export class ViewingManagementComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly role = this.auth.role;
   readonly actorId = signal<string | null>(null);
+  readonly currentTime = signal(Date.now());
   readonly items = signal<Viewing[]>([]);
   readonly rooms = signal<ViewingRoom[]>([]);
   readonly propertyItems = signal<PropertyItem[]>([]);
@@ -40,7 +41,11 @@ export class ViewingManagementComponent {
   readonly filtered = computed(() => this.items().filter(v =>
     (this.filter() === 'ALL' || v.status === this.filter()) &&
     (!this.propertyFilter() || v.propertyId === this.propertyFilter())));
-  constructor() { this.load(); }
+  constructor() {
+    this.load();
+    const timer = setInterval(() => this.currentTime.set(Date.now()), 1000);
+    this.destroyRef.onDestroy(() => clearInterval(timer));
+  }
   load(): void {
     if (this.loading() || this.busy()) return;
     this.loading.set(true); this.error.set(''); this.message.set(''); this.editor.set(null);
@@ -71,12 +76,25 @@ export class ViewingManagementComponent {
   canClaim(item: Viewing): boolean {
     return (this.role() === 'OWNER' || this.role() === 'STAFF') && item.status === 'REQUESTED' && item.startAt > vietnamNow();
   }
-  canFinish(item: Viewing): boolean {
+  canManageResult(item: Viewing): boolean {
     return item.status === 'CONFIRMED' && (this.role() === 'OWNER' ||
       (this.role() === 'STAFF' && !!this.actorId() && item.staffId === this.actorId()));
   }
+
+  canFinish(
+    item: Viewing,
+    result: ViewingResult = 'COMPLETED',
+    now = this.currentTime(),
+  ): boolean {
+    if (!this.canManageResult(item)) return false;
+
+    const value = result === 'NO_SHOW' ? item.endAt : item.startAt;
+    const deadline = Date.parse(value + '+07:00');
+
+    return Number.isFinite(deadline) && now >= deadline;
+  }
   openResult(item: Viewing): void {
-    if (this.loading() || this.busy() || !this.canFinish(item)) return;
+    if (this.loading() || this.busy() || !this.canFinish(item, 'COMPLETED', Date.now())) return;
     this.editor.set(item.id); this.notes.set(''); this.error.set(''); this.message.set('');
   }
   claim(item: Viewing): void {
@@ -86,7 +104,7 @@ export class ViewingManagementComponent {
       .subscribe({ next: updated => this.apply(updated, 'Đã tiếp nhận lịch xem phòng.'), error: err => this.error.set(viewingError(err)) });
   }
   finish(item: Viewing, result: ViewingResult): void {
-    if (this.loading() || this.busy() || !this.canFinish(item) || this.editor() !== item.id) return;
+    if (this.loading() || this.busy() || !this.canFinish(item, result, Date.now()) || this.editor() !== item.id) return;
     if (this.notes().length > 1000) { this.error.set('Ghi chú tối đa 1000 ký tự.'); return; }
     this.busy.set(item.id); this.error.set(''); this.message.set('');
     this.api.finish(item.id, result, this.notes().trim())

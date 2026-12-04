@@ -28,11 +28,17 @@
           <p class="note">Mã lịch: {{ item.id }}</p>
           @if (item.resultNotes) { <p>Ghi chú: {{ item.resultNotes }}</p> }
           @if (canClaim(item)) { <button type="button" class="primary" (click)="claim(item)" [disabled]="busy() !== null">{{ busy() === item.id ? 'Đang tiếp nhận...' : 'Tiếp nhận lịch' }}</button> }
+          @if (canManageResult(item) && !canFinish(item)) {
+            <p class="note">Chưa đến giờ hẹn. Chưa thể cập nhật kết quả.</p>
+          }
           @if (canFinish(item)) {
             @if (editor() === item.id) {
               <div class="result-editor"><label [attr.for]="'notes-' + item.id">Ghi chú kết quả (tối đa 1000 ký tự)</label><textarea [id]="'notes-' + item.id" maxlength="1000" [value]="notes()" (input)="notes.set($any($event.target).value)" [disabled]="busy() !== null" rows="3"></textarea>
                 <p class="note">Chỉ xác nhận kết quả khi đã kiểm tra tình trạng thực tế của lịch hẹn.</p>
-                <div class="actions"><button class="secondary" (click)="editor.set(null)" [disabled]="busy() !== null">Quay lại</button><button class="danger" (click)="finish(item, 'NO_SHOW')" [disabled]="busy() !== null">Khách không đến</button><button class="primary" (click)="finish(item, 'COMPLETED')" [disabled]="busy() !== null">Đã xem phòng</button></div>
+                @if (!canFinish(item, 'NO_SHOW')) {
+                  <p class="note">Chỉ đánh dấu khách không đến sau khi kết thúc giờ hẹn.</p>
+                }
+                <div class="actions"><button class="secondary" (click)="editor.set(null)" [disabled]="busy() !== null">Quay lại</button><button class="danger" (click)="finish(item, 'NO_SHOW')" [disabled]="busy() !== null || !canFinish(item, 'NO_SHOW')">Khách không đến</button><button class="primary" (click)="finish(item, 'COMPLETED')" [disabled]="busy() !== null || !canFinish(item, 'COMPLETED')">Đã xem phòng</button></div>
               </div>
             } @else { <button type="button" class="secondary" (click)="openResult(item)" [disabled]="busy() !== null">Cập nhật kết quả</button> }
           }
