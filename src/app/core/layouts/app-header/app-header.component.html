@@ -100,6 +100,14 @@
         @if (auth.role() === "OWNER" || auth.role() === "STAFF") {
           <a
             class="rp-header__desktop-link"
+            routerLink="/viewings/manage"
+            [class.is-current]="isActive('/viewings/manage')"
+            [attr.aria-current]="isActive('/viewings/manage') ? 'page' : null"
+            (click)="closeMenu()"
+            >Quản lý lịch xem</a
+          >
+          <a
+            class="rp-header__desktop-link"
             routerLink="/payments/deposit-receipts"
             [class.is-current]="isActive('/payments/deposit-receipts')"
             [attr.aria-current]="
@@ -145,6 +153,17 @@
         @if (auth.role() === "TENANT") {
           <a routerLink="/tenant/invoices" (click)="closeMenu()"
             >Hóa đơn của tôi</a
+          >
+        }
+
+        @if (auth.role() === "CUSTOMER" || auth.role() === "TENANT") {
+          <a
+            class="rp-header__desktop-link"
+            routerLink="/viewings/my"
+            [class.is-current]="isActive('/viewings')"
+            [attr.aria-current]="isActive('/viewings/my') ? 'page' : null"
+            (click)="closeMenu()"
+            >Lịch xem phòng</a
           >
         }
 
@@ -268,6 +287,7 @@
               }
 
               @if (auth.role() === "OWNER" || auth.role() === "STAFF") {
+                <a routerLink="/viewings/manage" (click)="closeMenu()">Quản lý lịch xem phòng</a>
                 <a routerLink="/payments/deposit-receipts" (click)="closeMenu()"
                   >Phiếu thu cọc</a
                 >
@@ -282,6 +302,10 @@
               @if (auth.role() === "CUSTOMER") {
                 <a routerLink="/payments/receipts/me" (click)="closeMenu()">Biên nhận tiền cọc</a>
                 <a routerLink="/rooms" (click)="closeMenu()">Tìm phòng</a>
+              }
+
+              @if (auth.role() === "CUSTOMER" || auth.role() === "TENANT") {
+                <a routerLink="/viewings/my" (click)="closeMenu()">Lịch xem phòng</a>
               }
 
               <a routerLink="/profile" (click)="closeMenu()"> Hồ sơ của tôi </a>

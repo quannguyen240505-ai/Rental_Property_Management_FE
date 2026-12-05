@@ -1,0 +1,49 @@
+<div class="page manage-page">
+  <div class="heading"><span>RENTAL PROPERTY / QUẢN LÝ</span><h1>Quản lý lịch xem phòng</h1>
+    <p>{{ role() === 'OWNER' ? 'Theo dõi lịch xem tại tất cả khu trọ.' : 'Theo dõi lịch xem tại các khu trọ được phân công.' }} Giờ Việt Nam (UTC+7).</p></div>
+  <div class="summary-grid">
+    <div class="panel metric"><span>Tổng lịch xem</span><strong>{{ count('ALL') }}</strong></div>
+    <div class="panel metric"><span>Chờ tiếp nhận</span><strong>{{ count('REQUESTED') }}</strong></div>
+    <div class="panel metric"><span>Đã xác nhận</span><strong>{{ count('CONFIRMED') }}</strong></div>
+    <div class="panel metric"><span>Đã xem phòng</span><strong>{{ count('COMPLETED') }}</strong></div>
+  </div>
+  <div class="panel filter-panel">
+    <div class="toolbar"><div><label for="property-filter">Khu trọ</label><select id="property-filter" [value]="propertyFilter()" (change)="propertyFilter.set($any($event.target).value)"><option value="">Tất cả khu trọ</option>@for (p of propertyItems(); track p.id) { <option [value]="p.id">{{ p.name }}</option> }</select></div>
+      <button class="secondary" type="button" (click)="load()" [disabled]="loading() || busy() !== null">Tải lại</button></div>
+    <div class="filters" aria-label="Lọc trạng thái">
+      @for (f of filters; track f) { <button type="button" class="secondary" [class.selected]="filter() === f" [attr.aria-pressed]="filter() === f" (click)="filter.set(f)">{{ filterLabel(f) }}</button> }
+    </div>
+  </div>
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p class="panel success" role="status">{{ message() }}</p> }
+  @if (!loading() && !error() && role() === 'STAFF' && !actorId()) { <p class="error" role="alert">Không xác minh được hồ sơ nhân viên. Tải lại trước khi cập nhật kết quả.</p> }
+  @if (loading()) { <p class="panel" role="status">Đang tải lịch xem...</p> }
+  @else if (items().length || !error()) {
+    <div class="history">
+      @for (item of filtered(); track item.id) {
+        <article class="panel history-card">
+          <div class="history-head"><div><span class="eyebrow">{{ propertyName(item) }}</span><h2>{{ roomName(item) }}</h2></div><span class="status" [attr.data-status]="item.status">{{ labels[item.status] }}</span></div>
+          <div class="details"><p><strong>Bắt đầu:</strong> {{ displayTime(item.startAt) }}</p><p><strong>Kết thúc:</strong> {{ displayTime(item.endAt) }}</p></div>
+          <p class="note">Mã khách hàng: {{ item.customerId }}</p><p class="note">Người tiếp nhận: {{ item.staffId === actorId() && item.staffId ? 'Bạn' : (item.staffId || 'Chưa tiếp nhận') }}</p>
+          <p class="note">Mã lịch: {{ item.id }}</p>
+          @if (item.resultNotes) { <p>Ghi chú: {{ item.resultNotes }}</p> }
+          @if (canClaim(item)) { <button type="button" class="primary" (click)="claim(item)" [disabled]="busy() !== null">{{ busy() === item.id ? 'Đang tiếp nhận...' : 'Tiếp nhận lịch' }}</button> }
+          @if (canManageResult(item) && !canFinish(item)) {
+            <p class="note">Chưa đến giờ hẹn. Chưa thể cập nhật kết quả.</p>
+          }
+          @if (canFinish(item)) {
+            @if (editor() === item.id) {
+              <div class="result-editor"><label [attr.for]="'notes-' + item.id">Ghi chú kết quả (tối đa 1000 ký tự)</label><textarea [id]="'notes-' + item.id" maxlength="1000" [value]="notes()" (input)="notes.set($any($event.target).value)" [disabled]="busy() !== null" rows="3"></textarea>
+                <p class="note">Chỉ xác nhận kết quả khi đã kiểm tra tình trạng thực tế của lịch hẹn.</p>
+                @if (!canFinish(item, 'NO_SHOW')) {
+                  <p class="note">Chỉ đánh dấu khách không đến sau khi kết thúc giờ hẹn.</p>
+                }
+                <div class="actions"><button class="secondary" (click)="editor.set(null)" [disabled]="busy() !== null">Quay lại</button><button class="danger" (click)="finish(item, 'NO_SHOW')" [disabled]="busy() !== null || !canFinish(item, 'NO_SHOW')">Khách không đến</button><button class="primary" (click)="finish(item, 'COMPLETED')" [disabled]="busy() !== null || !canFinish(item, 'COMPLETED')">Đã xem phòng</button></div>
+              </div>
+            } @else { <button type="button" class="secondary" (click)="openResult(item)" [disabled]="busy() !== null">Cập nhật kết quả</button> }
+          }
+        </article>
+      } @empty { <div class="panel empty"><h2>Không có lịch xem phù hợp</h2><p>Thay đổi bộ lọc hoặc tải lại danh sách.</p></div> }
+    </div>
+  }
+</div>

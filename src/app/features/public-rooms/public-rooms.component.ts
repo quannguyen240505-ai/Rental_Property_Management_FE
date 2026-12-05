@@ -76,7 +76,12 @@ interface PublicRoom {
                   <p class="price">{{ money(room.monthlyRent) }} <small>/ tháng</small></p>
                   <div class="facts"><span>{{ room.areaM2 ?? "—" }} m²</span><span>Tầng {{ room.floorNumber ?? "—" }}</span></div>
                   <p class="description">{{ room.description || 'Chưa có mô tả.' }}</p>
-                  <button class="primary detail" (click)="toggle(room.id)" [attr.aria-expanded]="expanded() === room.id">{{ expanded() === room.id ? 'Thu gọn' : 'Xem thông tin phòng' }}</button>
+                  <button class="outline detail" type="button" (click)="toggle(room.id)" [attr.aria-expanded]="expanded() === room.id">{{ expanded() === room.id ? 'Thu gọn' : 'Xem thông tin phòng' }}</button>
+                  @if (auth.token() && (auth.role() === 'CUSTOMER' || auth.role() === 'TENANT')) {
+                    <a class="primary detail" [routerLink]="['/viewings/new', room.id]">Đặt lịch xem phòng</a>
+                  } @else if (!auth.token()) {
+                    <a class="primary detail" routerLink="/login">Đăng nhập để đặt lịch</a>
+                  }
                   @if (expanded() === room.id) {
                     <div class="details">
                       <p>Mã phòng: <strong>{{ room.code }}</strong></p>
