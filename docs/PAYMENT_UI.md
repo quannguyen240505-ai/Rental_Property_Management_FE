@@ -42,3 +42,11 @@ Không gửi customerId/propertyId/collectedBy từ form; Backend lấy từ Hol
 Không có API list phiếu/Hold trên contract Payment đang dùng, nên chưa có danh sách chọn Hold hay danh sách phiếu.
 Có thể truyền `?holdId=UUID` hoặc `?receiptId=UUID` khi liên kết từ màn hình Property/Rental.
 Không tự liên kết receipt với hợp đồng; Rental chịu trách nhiệm đối chiếu dữ liệu và unique receiptId.
+
+## SOA-13C.3 — Thanh toán online hóa đơn TENANT
+
+Màn `/tenant/invoices` dùng POST và GET `/api/payments/transactions` theo Payment Foundation. Số tiền gửi bằng toàn bộ dư nợ từ Billing. Khóa idempotency và mã giao dịch được lưu theo hóa đơn trong session của tab. Khi quay lại màn trong cùng tab, UI kiểm tra giao dịch đã biết bằng GET. Nếu POST chưa trả mã giao dịch, thao tác kiểm tra lại gửi cùng payload và khóa. URL trở về chỉ điều hướng đến màn hóa đơn. UI dùng trạng thái từ API để xác nhận kết quả.
+
+UI kiểm tra tối đa 20 lượt mỗi lần, cách nhau 3 giây khi request trước đã xong. Rời hóa đơn hoặc rời màn sẽ hủy polling. Chỉ khi API báo `SUCCESS` và `billingApplied=true`, UI tải lại hóa đơn, số dư và lịch sử từ Backend.
+
+Contract hiện tại chỉ có `checkoutUrl`, chưa công bố QR payload cho TENANT. UI mở link HTTPS đã trả về. Muốn hiển thị QR tại chỗ, Payment cần công bố trường QR đã xác minh trong contract trước. Checkout thật vẫn do Backend khóa. Chrome E2E và giao dịch thật thuộc nghiệm thu sau.

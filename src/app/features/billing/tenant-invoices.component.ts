@@ -7,12 +7,13 @@ import { Invoice } from "./billing.models";
 import { DebtSummaryComponent } from "./debt-summary.component";
 import { PaymentHistoryComponent } from "./payment-history.component";
 import { PaymentExtensionsComponent } from "./payment-extensions.component";
+import { TenantOnlinePaymentComponent, resumeOnlineInvoice } from "./tenant-online-payment.component";
 import { formatVnd } from "../../shared/vnd-money.directive";
 
 @Component({
   selector: "app-tenant-invoices",
   standalone: true,
-  imports: [CommonModule, DebtSummaryComponent, PaymentHistoryComponent, PaymentExtensionsComponent],
+  imports: [CommonModule, DebtSummaryComponent, PaymentHistoryComponent, PaymentExtensionsComponent, TenantOnlinePaymentComponent],
   template: `<main class="invoices">
     <h1>Hóa đơn của tôi</h1>
     <app-debt-summary [mine]="true" [refresh]="debtRefresh()" />
@@ -107,7 +108,10 @@ import { formatVnd } from "../../shared/vnd-money.directive";
         <p>
           Còn phải trả: <strong>{{ money(i.outstandingAmount) }} đ</strong>
         </p>
-        <app-payment-history [invoiceId]="i.id" />
+        @for (invoice of [i]; track invoice.id) {
+          <app-tenant-online-payment [invoice]="invoice" (applied)="onPaymentApplied($event)" />
+        }
+        <app-payment-history [invoiceId]="i.id" [refresh]="historyRefresh()" />
         <app-payment-extensions [invoice]="i" mode="tenant" (invoiceRefreshed)="onExtensionRefreshed($event)" />
         <p>
           Liên hệ chủ trọ để xác nhận tiền mặt hoặc chuyển khoản đã thanh toán.
@@ -169,6 +173,7 @@ export class TenantInvoicesComponent implements OnInit {
   readonly page = signal<InvoicePage | null>(null);
   readonly selected = signal<Invoice | null>(null);
   readonly debtRefresh = signal(0);
+  readonly historyRefresh = signal(0);
   readonly error = signal("");
   readonly busy = signal(false);
   readonly money = formatVnd;
@@ -180,7 +185,7 @@ export class TenantInvoicesComponent implements OnInit {
     CANCELLED: "Đã hủy",
   };
   ngOnInit() {
-    this.load(0);
+    this.load(0, resumeOnlineInvoice());
   }
   onExtensionRefreshed(invoice: Invoice) {
     this.selected.set(invoice);
@@ -189,7 +194,19 @@ export class TenantInvoicesComponent implements OnInit {
     }));
     this.debtRefresh.update(n => n + 1);
   }
-  load(page: number) {
+  onPaymentApplied(invoiceId: string) {
+    this.api.invoice(invoiceId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: invoice => {
+        if (this.selected()?.id === invoiceId && invoice.id === invoiceId) {
+          this.onExtensionRefreshed(invoice);
+          this.historyRefresh.update(n => n + 1);
+        }
+      },
+      error: () => this.error.set("Không tải lại được hóa đơn sau thanh toán. Vui lòng tải lại trang."),
+    });
+  }
+
+  load(page: number, resumeId: string | null = null) {
     if (this.busy()) return;
     this.busy.set(true);
     this.error.set("");
@@ -201,7 +218,18 @@ export class TenantInvoicesComponent implements OnInit {
         finalize(() => this.busy.set(false)),
       )
       .subscribe({
-        next: (p) => this.page.set(p),
+        next: (p) => {
+          this.page.set(p);
+          if (!resumeId) return;
+          const invoice = p.content.find(row => row.id === resumeId);
+          if (invoice) this.selected.set(invoice);
+          else this.api.invoice(resumeId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: row => {
+              if (!this.selected() && this.page() === p && row.id === resumeId) this.selected.set(row);
+            },
+            error: () => { /* Billing may no longer expose this invoice to the signed-in tenant. */ },
+          });
+        },
         error: (e) =>
           this.error.set(
             e.status === 403
