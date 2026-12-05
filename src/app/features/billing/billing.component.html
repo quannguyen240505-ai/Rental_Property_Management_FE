@@ -403,9 +403,9 @@
           />
         }
         @if (
-          !isStaff() && inv.outstandingAmount > 0 && (inv.status === "ISSUED" ||
+          !isStaff() && (inv.status === "ISSUED" ||
           inv.status === "PARTIALLY_PAID" ||
-          inv.status === "OVERDUE")
+          inv.status === "OVERDUE" || inv.status === "PAID")
         ) {
           <app-manual-invoice-payment
             [invoice]="inv"

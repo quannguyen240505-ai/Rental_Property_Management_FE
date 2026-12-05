@@ -24,6 +24,17 @@ export interface PaymentHistoryEntry {
   reference: string | null;
   appliedAt: string;
 }
+export interface PartialPaymentApproval {
+  id: string;
+  invoiceId: string;
+  propertyId: string;
+  approvedBy: string;
+  amount: number;
+  reason: string;
+  approvedAt: string;
+  status: "AVAILABLE" | "USED";
+  applicationId: string | null;
+}
 export interface InvoicePage {
   content: Invoice[];
   page: number;
@@ -65,6 +76,17 @@ export class BillingService {
       `/api/invoices/${invoiceId}/manual-payments/${key}`,
     );
   }
+  partialPaymentApprovals(invoiceId: string) {
+    return this.http.get<PartialPaymentApproval[]>(this.approvalsUrl(invoiceId));
+  }
+  approvePartialPayment(invoiceId: string, approvalId: string, body: { amount: number; reason: string }) {
+    return this.http.put<PartialPaymentApproval>(
+      `${this.approvalsUrl(invoiceId)}/${encodeURIComponent(approvalId)}`, body,
+    );
+  }
+  private approvalsUrl(invoiceId: string) {
+    return `/api/invoices/${encodeURIComponent(invoiceId)}/partial-payment-approvals`;
+  }
   manualPayment(
     id: string,
     body: {
@@ -72,6 +94,7 @@ export class BillingService {
       paymentMethod: "CASH" | "BANK_TRANSFER";
       reference: string;
       idempotencyKey: string;
+      approvalId?: string;
     },
   ) {
     return this.http.post<Invoice>(

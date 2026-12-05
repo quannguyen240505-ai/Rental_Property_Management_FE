@@ -10,6 +10,7 @@ import { parseVnd } from "../../shared/vnd-money.directive";
 describe("Billing financial regression", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   let c: BillingComponent;
+  const role = vi.fn(() => "OWNER");
   const api = {
     createInvoice: vi.fn<(request: InvoiceRequest) => unknown>()
       .mockReturnValue(of({ id, status: "DRAFT" })),
@@ -17,15 +18,18 @@ describe("Billing financial regression", () => {
     list: vi.fn(),
     debts: vi.fn().mockReturnValue(of({})),
     paymentHistory: vi.fn().mockReturnValue(of([])),
+    partialPaymentApprovals: vi.fn().mockReturnValue(of([])),
     paymentExtensions: vi.fn().mockReturnValue(of([])),
   };
   beforeEach(() => {
+    role.mockReturnValue("OWNER");
+    api.partialPaymentApprovals.mockClear();
     api.createInvoice.mockReset().mockReturnValue(of({ id, status: "DRAFT" }));
     api.list.mockReset();
     TestBed.configureTestingModule({
       providers: [
         { provide: BillingService, useValue: api },
-        { provide: AuthService, useValue: { role: () => "OWNER" } },
+        { provide: AuthService, useValue: { role } },
         provideHttpClient(),
       ],
     });
@@ -51,6 +55,19 @@ describe("Billing financial regression", () => {
     outstandingAmount: 0,
     lines: [{ id: "line", lineType: "RENT", description: "Tiền thuê", quantity: 1, unitPrice: 100, amount: 100 }],
   };
+
+  it.each(["OWNER", "STAFF"])("shows approval controls only to OWNER in the billing workspace (%s)", (actor) => {
+    role.mockReturnValue(actor);
+    const fixture = TestBed.createComponent(BillingComponent);
+    fixture.componentInstance.tab = "invoice";
+    fixture.componentInstance.invoice.set({
+      ...cancelledInvoice, status: "ISSUED", outstandingAmount: 100,
+      issueDate: "2026-12-05", dueDate: "2026-12-10",
+    });
+    fixture.detectChanges();
+    expect(!!fixture.nativeElement.querySelector("app-manual-invoice-payment")).toBe(actor === "OWNER");
+    expect(api.partialPaymentApprovals).toHaveBeenCalledTimes(actor === "OWNER" ? 1 : 0);
+  });
 
   it("creates a linked draft while keeping the cancelled history read-only", () => {
     const fixture = TestBed.createComponent(BillingComponent);
