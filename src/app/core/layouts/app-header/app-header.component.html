@@ -51,6 +51,8 @@
       }
 
       @if (auth.role() === "OWNER" || auth.role() === "STAFF") {
+      <a class="rp-header__desktop-link" routerLink="/viewings/manage" [class.is-current]="isActive('/viewings/manage')"
+        [attr.aria-current]="isActive('/viewings/manage') ? 'page' : null" (click)="closeMenu()">Quản lý lịch xem</a>
       <a class="rp-header__desktop-link" routerLink="/pricing" [class.is-current]="isActive('/pricing')"
         [attr.aria-current]="isActive('/pricing') ? 'page' : null" (click)="closeMenu()">Bảng giá khu trọ</a>
       <a class="rp-header__desktop-link" routerLink="/payments/deposit-receipts"
@@ -148,6 +150,7 @@
           }
 
           @if (auth.role() === "OWNER" || auth.role() === "STAFF") {
+          <a routerLink="/viewings/manage" (click)="closeMenu()">Quản lý lịch xem phòng</a>
           <a routerLink="/pricing" (click)="closeMenu()">Bảng giá khu trọ</a>
           <a routerLink="/payments/deposit-receipts" (click)="closeMenu()">Phiếu thu cọc</a>
           }

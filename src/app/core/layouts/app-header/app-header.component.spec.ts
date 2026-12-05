@@ -80,14 +80,36 @@ describe("AppHeaderComponent", () => {
     }
   });
 
+  it("shows management navigation only for OWNER and STAFF, including account menu", () => {
+    const root: HTMLElement = fixture.nativeElement;
+    for (const candidate of ["CUSTOMER", "TENANT", "OWNER", "STAFF"]) {
+      role.set(candidate); fixture.detectChanges();
+      const allowed = candidate === "OWNER" || candidate === "STAFF";
+      expect(!!root.querySelector('.rp-header__desktop-link[href="/viewings/manage"]')).toBe(allowed);
+      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+      fixture.detectChanges();
+      expect(!!root.querySelector('#rp-account-menu a[href="/viewings/manage"]')).toBe(allowed);
+      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+      fixture.detectChanges();
+    }
+  });
+
   it("shows pricing navigation only for OWNER and STAFF", () => {
     const root: HTMLElement = fixture.nativeElement;
     for (const candidate of ["OWNER", "STAFF", "CUSTOMER", "TENANT"]) {
-      role.set(candidate); fixture.detectChanges();
-      if (!fixture.componentInstance.menuOpen()) { root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click(); fixture.detectChanges(); }
-      const permitted = candidate === "OWNER" || candidate === "STAFF";
-      expect(!!root.querySelector('.rp-header__desktop-link[href="/pricing"]')).toBe(permitted);
-      expect(!!root.querySelector('#rp-account-menu a[href="/pricing"]')).toBe(permitted);
+      role.set(candidate);
+      fixture.detectChanges();
+      const allowed = candidate === "OWNER" || candidate === "STAFF";
+
+      expect(!!root.querySelector('.rp-header__desktop-link[href="/pricing"]')).toBe(allowed);
+
+      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+      fixture.detectChanges();
+
+      expect(!!root.querySelector('#rp-account-menu a[href="/pricing"]')).toBe(allowed);
+
+      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+      fixture.detectChanges();
     }
   });
 
