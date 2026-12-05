@@ -1,5 +1,5 @@
 import { TestBed } from "@angular/core/testing";
-import { of, throwError } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { vi } from "vitest";
 import { Invoice, PaymentExtension } from "./billing.models";
 import { BillingService } from "./billing.service";
@@ -19,9 +19,15 @@ describe("Invoice payment extensions", () => {
     createdAt: "2026-12-10T10:00:00Z", reviewedAt: null, reviewedBy: null, reviewReason: null,
   };
 
+  const details = {
+    originalDueDate: "2026-12-09", effectiveDueDate: "2026-12-09",
+    earliestRequestedDueDate: "2026-12-10", maxDueDate: "2026-12-24",
+    approvedCount: 0, remainingApprovals: 2, history: [] as PaymentExtension[],
+  };
+
   function setup(mode: "tenant" | "owner", rows: PaymentExtension[] = []) {
     const api = {
-      paymentExtensions: vi.fn().mockReturnValue(of(rows)),
+      paymentExtensionDetails: vi.fn().mockReturnValue(of({ ...details, history: rows })),
       invoice: vi.fn().mockReturnValue(of(invoice)),
       requestPaymentExtension: vi.fn().mockReturnValue(of(pending)),
       reviewPaymentExtension: vi.fn(),
@@ -39,7 +45,7 @@ describe("Invoice payment extensions", () => {
   it("sends a tenant request, reloads from the server and disables a second request", () => {
     const { fixture, api, refreshed, component, view } = setup("tenant");
     expect(view.querySelector('input[type="date"]')).not.toBeNull();
-    api.paymentExtensions.mockReturnValue(of([pending]));
+    api.paymentExtensionDetails.mockReturnValue(of({ ...details, history: [pending] }));
     component.reason = " Chờ lương ";
     component.requestedDate = pending.requestedDueDate;
     component.request();
@@ -61,7 +67,7 @@ describe("Invoice payment extensions", () => {
       reviewedAt: "2026-12-10T12:00:00Z", reviewReason: "Đã xem xét",
     };
     api.reviewPaymentExtension.mockReturnValue(of(resolved));
-    api.paymentExtensions.mockReturnValue(of([resolved]));
+    api.paymentExtensionDetails.mockReturnValue(of({ ...details, history: [resolved] }));
     api.invoice.mockReturnValue(of(result));
     component.reviewReason = "Đã xem xét";
     component.review(pending, decision);
@@ -80,5 +86,76 @@ describe("Invoice payment extensions", () => {
     fixture.detectChanges();
     expect(refreshed).not.toHaveBeenCalled();
     expect(view.querySelector('[role="alert"]')?.textContent).toContain("Hãy cập nhật");
+  });
+
+  it("shows backend quota and dates, blocks outside the window and accepts the upper bound", () => {
+    const { fixture, api, component, view } = setup("tenant");
+    expect(view.textContent).toContain("09/12/2026");
+    expect(view.textContent).toContain("24/12/2026");
+    expect(view.textContent).toMatch(/Số lần còn lại\s*2/);
+    const input = view.querySelector<HTMLInputElement>('input[type="date"]')!;
+    expect(input.min).toBe("2026-12-10");
+    expect(input.max).toBe("2026-12-24");
+    component.reason = "Thỏa thuận";
+    for (const invalid of ["2026-12-09", "2026-12-25"]) {
+      component.requestedDate = invalid;
+      component.request();
+    }
+    expect(api.requestPaymentExtension).not.toHaveBeenCalled();
+    component.requestedDate = "2026-12-24";
+    component.request();
+    fixture.detectChanges();
+    expect(api.requestPaymentExtension).toHaveBeenCalledWith(id, "Thỏa thuận", "2026-12-24");
+  });
+
+  it.each([
+    [{ approvedCount: 2, remainingApprovals: 0 }, "đủ số lần"],
+    [{ earliestRequestedDueDate: "2026-12-25" }, "Không còn ngày hợp lệ"],
+  ])("disables a tenant request when the backend window is exhausted", (change, explanation) => {
+    const { fixture, component, view } = setup("tenant");
+    component.details.set({ ...details, ...change });
+    fixture.detectChanges();
+    expect(view.querySelector('input[type="date"]')).toBeNull();
+    expect(view.textContent).toContain(explanation);
+  });
+
+  it("retries the same decision after a lost response", () => {
+    const { api, component } = setup("owner", [pending]);
+    api.reviewPaymentExtension.mockReturnValueOnce(throwError(() => ({ status: 503 })))
+      .mockReturnValueOnce(of({ ...pending, status: "APPROVED" }));
+    component.reviewReason = "Agreed";
+    component.review(pending, "approve");
+    component.review(pending, "approve");
+    expect(api.reviewPaymentExtension.mock.calls).toEqual([
+      [id, pending.id, "approve", "Agreed"], [id, pending.id, "approve", "Agreed"],
+    ]);
+  });
+
+  it("refreshes the limits when the same invoice changes its effective date", () => {
+    const { fixture, api, view } = setup("tenant");
+    const effectiveDueDate = "2026-12-20";
+    api.paymentExtensionDetails.mockReturnValue(of({
+      ...details, effectiveDueDate, earliestRequestedDueDate: "2026-12-21", approvedCount: 1, remainingApprovals: 1,
+    }));
+    fixture.componentRef.setInput("invoice", { ...invoice, dueDate: effectiveDueDate });
+    fixture.detectChanges();
+    expect(api.paymentExtensionDetails.mock.calls).toEqual([[id], [id]]);
+    expect(view.querySelector<HTMLInputElement>('input[type="date"]')?.min).toBe("2026-12-21");
+  });
+
+  it("ignores a write response from the previous invoice", () => {
+    const { fixture, api, component, refreshed } = setup("owner", [pending]);
+    const response = new Subject<PaymentExtension>();
+    api.reviewPaymentExtension.mockReturnValue(response);
+    component.reviewReason = "Agreed";
+    component.review(pending, "approve");
+    api.paymentExtensionDetails.mockReturnValue(of(details));
+    fixture.componentRef.setInput("invoice", { ...invoice, id: "other-invoice" });
+    fixture.detectChanges();
+    response.next({ ...pending, status: "APPROVED" });
+    expect(api.paymentExtensionDetails.mock.calls).toEqual([[id], ["other-invoice"]]);
+    expect(refreshed).not.toHaveBeenCalled();
+    expect(component.reviewReason).toBe("");
+    expect(component.history()).toEqual([]);
   });
 });

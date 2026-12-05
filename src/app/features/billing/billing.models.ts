@@ -40,6 +40,16 @@ export interface PaymentExtension {
   reviewReason: string | null;
 }
 
+export interface PaymentExtensionDetails {
+  originalDueDate: string | null;
+  effectiveDueDate: string | null;
+  maxDueDate: string | null;
+  earliestRequestedDueDate: string | null;
+  approvedCount: number;
+  remainingApprovals: number;
+  history: PaymentExtension[];
+}
+
 export interface OnlinePaymentRequest {
   invoiceId: string;
   amount: number;

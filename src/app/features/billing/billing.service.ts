@@ -8,6 +8,7 @@ import {
   OnlinePaymentRequest,
   OnlinePaymentTransaction,
   PaymentExtension,
+  PaymentExtensionDetails,
 } from "./billing.models";
 
 export interface DebtSummary {
@@ -44,8 +45,8 @@ export interface InvoicePage {
 }
 @Injectable({ providedIn: "root" })
 export class BillingService {
-  paymentExtensions(id: string) {
-    return this.http.get<PaymentExtension[]>(this.extensionsUrl(id));
+  paymentExtensionDetails(id: string) {
+    return this.http.get<PaymentExtensionDetails>(`${this.extensionsUrl(id)}/details`);
   }
   requestPaymentExtension(id: string, reason: string, requestedDueDate: string) {
     return this.http.post<PaymentExtension>(this.extensionsUrl(id), { reason, requestedDueDate });

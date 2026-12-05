@@ -348,7 +348,7 @@ describe("Tenant online payment", () => {
     http.expectOne("/api/invoices/" + invoice.id).flush(invoice);
     restored.detectChanges();
     http.expectOne("/api/invoices/" + invoice.id + "/payment-history").flush([]);
-    http.expectOne("/api/invoices/" + invoice.id + "/payment-extensions").flush([]);
+    http.expectOne("/api/invoices/" + invoice.id + "/payment-extensions/details").flush({ history: [] });
     vi.advanceTimersByTime(0);
     http.expectOne(statusPath).flush(tx);
     expect(restored.componentInstance.selected()?.id).toBe(invoice.id);
@@ -410,7 +410,7 @@ describe("Tenant online payment", () => {
     fixture.detectChanges();
     http.expectOne("/api/invoices/" + invoice.id + "/payment-history").flush([]);
     const extension = http.match(req => req.url.includes("/payment-extensions"));
-    extension.forEach(request => request.flush([]));
+    extension.forEach(request => request.flush({ history: [] }));
     const button = Array.from(fixture.nativeElement.querySelectorAll("button") as NodeListOf<HTMLButtonElement>)
       .find(element => element.textContent?.includes("Thanh toán online"));
     expect(button).toBeDefined();
@@ -430,7 +430,7 @@ describe("Tenant online payment", () => {
     expect(fixture.componentInstance.selected()?.originalDueDate).toBe(invoice.originalDueDate);
     http.expectOne("/api/invoices/" + invoice.id + "/payment-history").flush([]);
     http.expectOne("/api/debts/me").flush({});
-    http.match(req => req.url.includes("/payment-extensions")).forEach(request => request.flush([]));
+    http.match(req => req.url.includes("/payment-extensions")).forEach(request => request.flush({ history: [] }));
     vi.advanceTimersByTime(30000);
     http.expectNone(statusPath);
   });

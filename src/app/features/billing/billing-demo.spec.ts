@@ -19,7 +19,10 @@ describe("Billing financial regression", () => {
     debts: vi.fn().mockReturnValue(of({})),
     paymentHistory: vi.fn().mockReturnValue(of([])),
     partialPaymentApprovals: vi.fn().mockReturnValue(of([])),
-    paymentExtensions: vi.fn().mockReturnValue(of([])),
+    paymentExtensionDetails: vi.fn().mockReturnValue(of({
+      originalDueDate: null, effectiveDueDate: null, earliestRequestedDueDate: null, maxDueDate: null,
+      approvedCount: 0, remainingApprovals: 2, history: [],
+    })),
   };
   beforeEach(() => {
     role.mockReturnValue("OWNER");
