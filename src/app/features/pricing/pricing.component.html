@@ -1,0 +1,58 @@
+<main class="pricing-page">
+  <header class="hero"><div><h1>Quản lý bảng giá</h1><p>Tra cứu đơn giá điện, nước và phụ phí của từng khu trọ.</p></div><span class="role">{{ isOwner() ? 'Quản lý bảng giá' : 'Chỉ xem' }}</span></header>
+  <section class="panel" aria-label="Tra cứu bảng giá">
+    <div class="filters">
+      <div><label for="price-property">Khu trọ</label><select id="price-property" [value]="propertyId()" (change)="selectProperty($any($event.target).value)" [disabled]="busy() || editor()"><option value="">Chọn khu trọ</option>@for (p of properties(); track p.id) {<option [value]="p.id">{{p.name}}</option>}</select></div>
+      <div><label for="price-from">Từ ngày</label><div class="date-control">
+        <input id="price-from" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" [value]="displayDate(from())" (input)="onDateTyping('from',$event)" [disabled]="busy() || editor()">
+        <button id="price-from-calendar" type="button" class="date-calendar" aria-label="Chọn từ ngày" title="Chọn từ ngày" (click)="openDatePicker(fromPicker)" [disabled]="busy() || editor()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+        <input #fromPicker id="price-from-native" type="date" class="date-native" tabindex="-1" aria-label="Chọn từ ngày" [value]="nativeDate(from())" (change)="applyPickedDate('from',fromPicker)" [disabled]="busy() || editor()">
+      </div></div>
+      <div><label for="price-to">Đến trước ngày</label><div class="date-control">
+        <input id="price-to" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" [value]="displayDate(to())" (input)="onDateTyping('to',$event)" [disabled]="busy() || editor()">
+        <button id="price-to-calendar" type="button" class="date-calendar" aria-label="Chọn đến ngày" title="Chọn đến ngày" (click)="openDatePicker(toPicker)" [disabled]="busy() || editor()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+        <input #toPicker id="price-to-native" type="date" class="date-native" tabindex="-1" aria-label="Chọn đến ngày" [value]="nativeDate(to())" (change)="applyPickedDate('to',toPicker)" [disabled]="busy() || editor()">
+      </div></div>
+      <button type="button" class="secondary" (click)="load()" [disabled]="busy() || editor() || !propertyId()">Tra cứu</button>
+    </div>
+    <p class="note">Nhập ngày theo định dạng dd/mm/yyyy. Tra cứu từ ngày bắt đầu đến trước ngày kết thúc. Khoản chưa có giá không được xem là miễn phí.</p>
+    @if (!properties().length && !propertiesLoading()) {<button type="button" class="secondary" (click)="loadProperties()" [disabled]="busy() || editor()">Tải lại danh sách khu trọ</button>}
+  </section>
+  @if (error()) {<p class="panel error" role="alert">{{error()}}</p>}
+  @if (notice()) {<p class="panel success" role="status">{{notice()}}</p>}
+  @if (busy() && !saving()) {<p class="panel" role="status">Đang tải dữ liệu...</p>}
+  @if (selectedProperty(); as p) {
+    <div class="section-head"><div><h2>{{p.name}}</h2><p class="note">{{p.address}}</p></div>@if (isOwner()) {<button id="pricing-new" type="button" class="primary" (click)="startNew()" [disabled]="busy() || editor()">+ Tạo bảng giá mới</button>}</div>
+    @if (loaded() && !policies().length) {<p class="panel">Chưa có bảng giá trong khoảng thời gian đã chọn.</p>}
+    @for (policy of policies(); track policy.policyId) {
+      <article class="panel version"><div class="section-head"><div><h3>Phiên bản V{{policy.version}}</h3><p class="note">Áp dụng từ {{displayDate(policy.effectiveFrom)}} · {{policy.effectiveTo ? 'Đến trước ' + displayDate(policy.effectiveTo) : 'Chưa có ngày kết thúc'}}</p></div><span class="role">{{policyStatus(policy)}}</span></div>
+        <div class="table-scroll"><table><thead><tr><th>Khoản thu</th><th>Loại</th><th>Đơn vị</th><th class="amount">Đơn giá (VND)</th></tr></thead><tbody>@for (item of policy.items; track item.chargeCode) {<tr><td><strong>{{item.description}}</strong><small class="charge-code">{{item.chargeCode}}</small></td><td>{{typeLabels[item.lineType]}}</td><td>{{unitLabels[item.unit]}}</td><td class="amount">{{formatPrice(item.unitPrice)}}</td></tr>}</tbody></table></div>
+      </article>
+    }
+  } @else if (!propertiesLoading() && !error()) {<p class="panel">{{properties().length ? 'Chọn khu trọ để xem bảng giá.' : 'Không có khu trọ được phép truy cập.'}}</p>}
+  @if (isOwner() && editor()) {
+    <section class="panel editor" aria-labelledby="pricing-editor-title"><h2 id="pricing-editor-title">Tạo bảng giá mới</h2><p class="note">{{ sourceVersion() === null ? 'Thiết lập bảng giá đầu tiên.' : 'Bảng giá được sao chép từ phiên bản V' + sourceVersion() + '.' }}</p>
+      <form (submit)="$event.preventDefault(); publish()" novalidate>
+        <label for="effective-from">Ngày áp dụng</label><div class="date-control date-effective">
+        <input id="effective-from" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" [value]="displayDate(effectiveFrom())" (input)="onDateTyping('effective',$event)" [disabled]="saving()">
+        <button id="effective-from-calendar" type="button" class="date-calendar" aria-label="Chọn ngày áp dụng" title="Chọn ngày áp dụng" (click)="openDatePicker(effectivePicker)" [disabled]="saving()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+        <input #effectivePicker id="effective-from-native" type="date" class="date-native" tabindex="-1" aria-label="Chọn ngày áp dụng" [value]="nativeDate(effectiveFrom())" (change)="applyPickedDate('effective',effectivePicker)" [disabled]="saving()">
+      </div>
+        <div class="draft-list">@for (item of draft(); track $index; let i = $index) {
+          <fieldset [disabled]="saving()"><legend>Khoản thu {{i+1}}</legend><div class="draft-grid">
+            <div><label [attr.for]="'type-'+i">Loại khoản thu</label><select [id]="'type-'+i" [ngModel]="item.lineType" [ngModelOptions]="{standalone:true}" (ngModelChange)="setType(i,$event)">@for (type of lineTypes; track type) {<option [value]="type">{{typeLabels[type]}}</option>}</select></div>
+            <div><label [attr.for]="'code-'+i">Mã khoản thu</label><input [id]="'code-'+i" maxlength="64" [value]="item.chargeCode" (input)="editItem(i,'chargeCode',$any($event.target).value)" [readOnly]="item.lineType === 'ELECTRICITY' || item.lineType === 'WATER'"></div>
+            <div><label [attr.for]="'desc-'+i">Tên khoản thu</label><input [id]="'desc-'+i" maxlength="255" [value]="item.description" (input)="editItem(i,'description',$any($event.target).value)"></div>
+            <div><label [attr.for]="'price-'+i">Đơn giá VND / {{draftUnit(item.lineType)}}</label><input [id]="'price-'+i" type="text" inputmode="numeric" [value]="item.unitPrice" (input)="editItem(i,'unitPrice',$any($event.target).value)" placeholder="Nhập số nguyên, kể cả 0"></div>
+            <button type="button" class="secondary" (click)="removeItem(i)" [disabled]="draft().length <= 1">Bỏ khoản thu</button>
+          </div></fieldset>
+        }</div>
+        <button type="button" class="secondary" (click)="addItem()" [disabled]="saving() || draft().length >= 100">+ Thêm khoản thu</button>
+        <p class="note">Tiền thuê lấy từ hợp đồng. Phụ phí chỉ được tính cho các phòng thuộc diện áp dụng. Khoản bị bỏ sẽ không có trong bảng giá mới.</p>
+        <label class="confirmation"><input type="checkbox" [checked]="confirmed()" (change)="confirmed.set($any($event.target).checked)" [disabled]="saving()"> Tôi đã kiểm tra đầy đủ khoản thu và ngày hiệu lực của phiên bản mới.</label>
+        @if (formError()) {<p class="error" role="alert">{{formError()}}</p>}
+        <div class="actions"><button type="button" class="secondary" (click)="closeEditor()" [disabled]="saving()">Hủy</button><button id="pricing-save" type="submit" class="primary" [disabled]="saving() || !confirmed()">{{saving() ? 'Đang lưu...' : 'Lưu phiên bản mới'}}</button></div>
+      </form>
+    </section>
+  }
+</main>
