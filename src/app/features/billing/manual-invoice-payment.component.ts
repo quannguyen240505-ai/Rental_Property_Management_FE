@@ -9,7 +9,7 @@ import {
   signal,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
-import { finalize } from "rxjs";
+import { finalize, Subscription } from "rxjs";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { BillingService } from "./billing.service";
 import { Invoice } from "./billing.models";
@@ -28,6 +28,11 @@ type PaymentBody = {
   template: `
     <section>
       <h3>Ghi nhận thanh toán đã nhận</h3>
+      <p>
+        Tổng hóa đơn {{ money(invoice.totalAmount) }} đ · Đã thanh toán
+        {{ money(invoice.paidAmount) }} đ · Còn lại
+        {{ money(invoice.outstandingAmount) }} đ
+      </p>
       <p>
         Chỉ ghi nhận tiền mặt hoặc chuyển khoản đã kiểm tra thực tế. Không phải
         thanh toán qua cổng trực tuyến.
@@ -65,6 +70,9 @@ type PaymentBody = {
           {{ busy() ? "Đang ghi nhận…" : "Xác nhận đã thu tiền" }}
         </button>
       </form>
+      @if (amount !== null && amount > 0 && amount < invoice.outstandingAmount) {
+        <p>Khoản thu từng phần sẽ được lưu để đối soát. Công nợ chưa thay đổi.</p>
+      }
       @if (error()) {
         <p role="alert">{{ error() }}</p>
       }
@@ -122,7 +130,9 @@ export class ManualInvoicePaymentComponent implements OnChanges {
   private api = inject(BillingService);
   private destroyRef = inject(DestroyRef);
   private retry: PendingMoneyRequest<PaymentBody> | null = null;
+  private request?: Subscription;
   private invoiceId = "";
+  readonly money = formatVnd;
   amount: number | null = null;
   paymentMethod: "CASH" | "BANK_TRANSFER" = "CASH";
   reference = "";
@@ -131,6 +141,9 @@ export class ManualInvoicePaymentComponent implements OnChanges {
   readonly message = signal("");
   ngOnChanges() {
     if (this.invoice?.id && this.invoice.id !== this.invoiceId) {
+      this.request?.unsubscribe();
+      this.error.set("");
+      this.message.set("");
       this.invoiceId = this.invoice.id;
       this.retry = new PendingMoneyRequest<PaymentBody>(
         "invoice:" + this.invoice.id,
@@ -141,7 +154,7 @@ export class ManualInvoicePaymentComponent implements OnChanges {
         this.paymentMethod = pending.paymentMethod;
         this.reference = pending.reference;
         this.busy.set(true);
-        this.api
+        this.request = this.api
           .manualPaymentResult(this.invoice.id, pending.idempotencyKey)
           .pipe(
             takeUntilDestroyed(this.destroyRef),
@@ -158,18 +171,14 @@ export class ManualInvoicePaymentComponent implements OnChanges {
               this.paymentRecorded.emit(invoice);
             },
             error: (e) => {
-              if (e.status !== 404)
-                this.error.set(
-                  "Chưa tra cứu được yêu cầu trước. Giữ nguyên thông tin để gửi lại.",
-                );
+              if (e.status !== 404) this.showError(e);
             },
           });
       } else {
-        this.amount = null;
+        this.amount = this.invoice.outstandingAmount;
+        this.paymentMethod = "CASH";
         this.reference = "";
       }
-      this.error.set("");
-      this.message.set("");
     }
   }
   valid() {
@@ -207,7 +216,7 @@ export class ManualInvoicePaymentComponent implements OnChanges {
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
-    this.api
+    this.request = this.api
       .manualPayment(this.invoice.id, body)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -221,11 +230,27 @@ export class ManualInvoicePaymentComponent implements OnChanges {
           this.message.set("Đã cập nhật thanh toán và công nợ.");
           this.paymentRecorded.emit(invoice);
         },
-        error: (e) =>
-          this.error.set(
-            e.error?.message ||
-              "Chưa xác nhận được kết quả. Giữ nguyên thông tin để gửi lại an toàn.",
-          ),
+        error: (e) => this.showError(e),
       });
+  }
+
+  private showError(response: { status?: number; error?: { message?: string } }) {
+    const reason = response.error?.message;
+    if (response.status === 409 && reason === "MANUAL_PAYMENT_RECONCILIATION_REQUIRED") {
+      this.retry?.complete();
+      this.amount = this.invoice.outstandingAmount;
+      this.reference = "";
+      this.error.set("Đã lưu khoản thu để đối soát. Hóa đơn có thể đang chờ thanh toán online hoặc khoản thu chưa đủ điều kiện cập nhật công nợ.");
+      return;
+    }
+    if (response.status === 409) {
+      this.error.set("Yêu cầu xung đột với giao dịch đã ghi nhận hoặc trạng thái hóa đơn. Kiểm tra lịch sử thanh toán trước khi tiếp tục.");
+      return;
+    }
+    if (response.status === 403) {
+      this.error.set("Bạn không có quyền ghi nhận thanh toán cho khu trọ này.");
+      return;
+    }
+    this.error.set("Chưa xác nhận được kết quả. Giữ nguyên thông tin để gửi lại an toàn.");
   }
 }

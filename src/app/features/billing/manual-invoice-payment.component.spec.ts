@@ -24,9 +24,9 @@ describe("Manual invoice money recording", () => {
       manualPayment: vi.fn().mockReturnValue(
         of({
           ...invoice,
-          paidAmount: 1000000,
-          outstandingAmount: 1550000,
-          status: "PARTIALLY_PAID",
+          paidAmount: 2550000,
+          outstandingAmount: 0,
+          status: "PAID",
         }),
       ),
     };
@@ -42,24 +42,52 @@ describe("Manual invoice money recording", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     c.reference = "CASH-001";
   });
-  it("emits authoritative partial payment totals", () => {
+  it("emits authoritative totals after paying the full outstanding amount", () => {
     const emit = vi.spyOn(c.paymentRecorded, "emit");
-    c.amount = 1000000;
+    expect(c.amount).toBe(2550000);
     c.submit();
     expect(api.manualPayment).toHaveBeenCalledWith(
       "invoice",
       expect.objectContaining({
-        amount: 1000000,
+        amount: 2550000,
         reference: "CASH-001",
         paymentMethod: "CASH",
       }),
     );
     expect(emit).toHaveBeenCalledWith(
       expect.objectContaining({
-        outstandingAmount: 1550000,
-        status: "PARTIALLY_PAID",
+        outstandingAmount: 0,
+        status: "PAID",
       }),
     );
+  });
+  it("shows reconciliation for a partial receipt without emitting an invoice update", () => {
+    api.manualPayment.mockReturnValue(throwError(() => ({
+      status: 409,
+      error: { message: "MANUAL_PAYMENT_RECONCILIATION_REQUIRED" },
+    })));
+    const emit = vi.spyOn(c.paymentRecorded, "emit");
+    c.amount = 1000000;
+    c.submit();
+    expect(c.error()).toContain("Đã lưu khoản thu để đối soát");
+    expect(c.reference).toBe("");
+    expect(emit).not.toHaveBeenCalled();
+    expect(sessionStorage.length).toBe(0);
+  });
+  it("ignores the old invoice response after switching to another invoice", () => {
+    const oldResponse = new Subject<Invoice>();
+    api.manualPayment.mockReturnValue(oldResponse);
+    const emit = vi.spyOn(c.paymentRecorded, "emit");
+    c.paymentMethod = "BANK_TRANSFER";
+    c.submit();
+    c.invoice = { ...invoice, id: "other", status: "PARTIALLY_PAID", outstandingAmount: 1000 };
+    c.ngOnChanges();
+    oldResponse.next({ ...invoice, status: "PAID" });
+    expect(emit).not.toHaveBeenCalled();
+    expect(c.amount).toBe(1000);
+    expect(c.paymentMethod).toBe("CASH");
+    expect(c.busy()).toBe(false);
+    expect(sessionStorage.length).toBe(1);
   });
   it("blocks overpayment, fractional VND, zero and unsafe integers", () => {
     for (const n of [2550001, 1.8, 0, -1, NaN, Number.MAX_SAFE_INTEGER + 1]) {
