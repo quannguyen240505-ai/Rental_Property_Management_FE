@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
+import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth/auth.service';
 import { PropertyService } from '../properties/property.service';
 import { PropertyItem } from '../properties/property.model';
 import { PricingService } from './pricing.service';
 import { PricingLineType, PricingPolicy, PricingUnit } from './pricing.model';
-import { PricingDraftItem, unitFor, validatePricing, validateRange } from './pricing.validation';
+import { PricingDraftItem, unitFor, validDate, validatePricing, validateRange } from './pricing.validation';
 
 function todayVN(): string {
   const parts = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Ho_Chi_Minh', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
@@ -30,7 +31,7 @@ function errorText(err: {status?: number}): string {
 const blank = (): PricingDraftItem => ({chargeCode:'',lineType:'SERVICE_FEE',description:'',unitPrice:''});
 const money = new Intl.NumberFormat('vi-VN');
 
-@Component({selector:'app-pricing', standalone:true, templateUrl:'./pricing.component.html', styleUrl:'./pricing.component.css', changeDetection:ChangeDetectionStrategy.OnPush})
+@Component({selector:'app-pricing', standalone:true, imports:[FormsModule], templateUrl:'./pricing.component.html', styleUrl:'./pricing.component.css', changeDetection:ChangeDetectionStrategy.OnPush})
 export class PricingComponent implements OnInit {
   private readonly api = inject(PricingService);
   private readonly propertiesApi = inject(PropertyService);
@@ -100,6 +101,69 @@ export class PricingComponent implements OnInit {
     if (p.effectiveFrom > this.today) return 'Sắp áp dụng';
     if (p.effectiveTo && p.effectiveTo <= this.today) return 'Hết hiệu lực';
     return 'Đang hiệu lực';
+  }
+  // The UI uses Vietnamese dates; API requests keep ISO LocalDate values.
+  displayDate(value: string): string {
+    if (!validDate(value)) return value;
+    const [year, month, day] = value.split('-');
+    return `${day}/${month}/${year}`;
+  }
+  parseDateInput(value: string): string {
+    const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+    if (!match) return value;
+    const iso = `${match[3]}-${match[2]}-${match[1]}`;
+    // Keep invalid/incomplete input visible; existing validation rejects it.
+    return validDate(iso) ? iso : value;
+  }
+  // Preserve ISO dates in the model, Vietnamese dates in the visible input.
+  onDateTyping(field: 'from' | 'to' | 'effective', event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const raw = input.value;
+    const digits = raw.replace(/\D/g, '').slice(0, 8);
+    const cursor = input.selectionStart ?? raw.length;
+    const atEnd = cursor === raw.length;
+    const before = raw.slice(0, cursor).replace(/\D/g, '').length;
+    const deleting = (event as InputEvent).inputType?.startsWith('delete') ?? false;
+    let text = digits.slice(0, 2);
+    if (digits.length > 2) text += '/' + digits.slice(2, 4);
+    if (digits.length > 4) text += '/' + digits.slice(4);
+    if (!deleting && atEnd && (digits.length === 2 || digits.length === 4)) text += '/';
+    if (text !== raw) {
+      input.value = text;
+      let caret = text.length;
+      if (!atEnd) {
+        caret = 0;
+        let seen = 0;
+        while (caret < text.length && seen < before) {
+          if (/\d/.test(text[caret])) seen++;
+          caret++;
+        }
+        if (text[caret] === '/') caret++;
+      }
+      input.setSelectionRange(caret, caret);
+    }
+    const value = this.parseDateInput(text);
+    if (field === 'effective') this.setEffectiveFrom(value);
+    else this.changeRange(field, value);
+  }
+  nativeDate(value: string): string { return validDate(value) ? value : ''; }
+  openDatePicker(picker: HTMLInputElement): void {
+    if (picker.disabled) return;
+    try {
+      if (typeof picker.showPicker === 'function') {
+        picker.showPicker();
+        return;
+      }
+    } catch { /* Older/restricted browsers use the visible native control. */ }
+    picker.classList.add('date-native-fallback');
+    picker.focus();
+  }
+  applyPickedDate(field: 'from' | 'to' | 'effective', picker: HTMLInputElement): void {
+    picker.classList.remove('date-native-fallback');
+    const value = picker.value;
+    if (!validDate(value)) return;
+    if (field === 'effective') this.setEffectiveFrom(value);
+    else this.changeRange(field, value);
   }
   formatPrice(value: number): string {
     return Number.isSafeInteger(value) && value >= 0 ? money.format(value) + ' đ' : 'Ngoài giới hạn hiển thị an toàn';
