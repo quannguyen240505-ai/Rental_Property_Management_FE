@@ -49,4 +49,6 @@ Màn `/tenant/invoices` dùng POST và GET `/api/payments/transactions` theo Pay
 
 UI kiểm tra tối đa 20 lượt mỗi lần, cách nhau 3 giây khi request trước đã xong. Rời hóa đơn hoặc rời màn sẽ hủy polling. Chỉ khi API báo `SUCCESS` và `billingApplied=true`, UI tải lại hóa đơn, số dư và lịch sử từ Backend.
 
-Contract SOA-13C.4 trả checkoutUrl và qrPayload có thể null. UI giữ link HTTPS vì workspace chưa có thư viện render QR cục bộ và chưa truy cập được npm registry. Payload không được gửi sang dịch vụ tạo ảnh. Checkout thật vẫn do Backend khóa. Chrome E2E và giao dịch thật thuộc nghiệm thu sau.
+SOA-13C.5 render qrPayload từ API trong trình duyệt bằng qrcode 1.5.4. QR chỉ hiện khi giao dịch PENDING, hóa đơn còn đủ điều kiện và số tiền vẫn khớp dư nợ. Khi payload mất hiệu lực hoặc giao dịch đổi trạng thái, UI ẩn QR và bỏ kết quả render đến muộn. Nếu render thất bại, người thuê vẫn có thể mở link checkout HTTPS đã trả về. Payload được xử lý cục bộ trong trình duyệt.
+
+Angular test thay renderer bằng InjectionToken và kiểm tra kết quả mà không cần Canvas native. Smoke cục bộ dùng thư viện thật với payload tổng hợp. Checkout thật vẫn do Backend khóa. Chrome E2E và giao dịch thật thuộc nghiệm thu sau.

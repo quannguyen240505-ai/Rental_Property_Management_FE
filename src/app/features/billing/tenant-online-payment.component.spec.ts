@@ -4,7 +4,12 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Invoice, OnlinePaymentTransaction } from "./billing.models";
 import { TenantInvoicesComponent } from "./tenant-invoices.component";
-import { TenantOnlinePaymentComponent } from "./tenant-online-payment.component";
+import { PAYMENT_QR_RENDERER, TenantOnlinePaymentComponent } from "./tenant-online-payment.component";
+
+const renderQr = vi.fn<(payload: string, options: unknown) => Promise<string>>();
+
+const qrImage = "data:image/png;base64,fixture";
+const qrPayload = "synthetic-payment-qr-fixture";
 
 const path = "/api/payments/transactions";
 const invoice: Invoice = {
@@ -26,8 +31,12 @@ describe("Tenant online payment", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    renderQr.mockReset();
+    renderQr.mockResolvedValue(qrImage);
     sessionStorage.clear();
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: PAYMENT_QR_RENDERER, useValue: renderQr }],
+    });
     http = TestBed.inject(HttpTestingController);
   });
 
@@ -95,6 +104,188 @@ describe("Tenant online payment", () => {
     expect(fixture.nativeElement.querySelector("a").getAttribute("href")).toBe(tx.checkoutUrl);
     expect(fixture.nativeElement.textContent).not.toContain("fixture-qr-payload");
     http.expectNone(() => true);
+  });
+
+  async function settleQr(
+    fixture: ComponentFixture<TenantOnlinePaymentComponent>
+  ) {
+    fixture.detectChanges();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+  }
+
+  it("renders the verified QR payload locally", async () => {
+    const fixture = render();
+
+    submit(fixture).flush({ ...tx, qrPayload });
+
+    await settleQr(fixture);
+
+    expect(renderQr).toHaveBeenCalledWith(
+      qrPayload,
+      expect.objectContaining({
+        width: 240,
+        margin: 4,
+        errorCorrectionLevel: "M",
+      }),
+    );
+
+    const img = fixture.nativeElement.querySelector(
+      ".payment-qr img"
+    );
+
+    expect(img).not.toBeNull();
+    expect(img.getAttribute("src")).toBe(qrImage);
+
+    expect(
+      fixture.nativeElement.querySelector("a").getAttribute("href")
+    ).toBe(tx.checkoutUrl);
+
+    http.expectNone(() => true);
+  });
+
+  it.each([null, "", "   "])(
+    "does not render a missing QR payload: %s",
+    async payload => {
+      const fixture = render();
+
+      submit(fixture).flush({
+        ...tx,
+        qrPayload: payload,
+      });
+
+      await settleQr(fixture);
+
+      expect(renderQr).not.toHaveBeenCalled();
+      expect(
+        fixture.nativeElement.querySelector(".payment-qr img")
+      ).toBeNull();
+
+      http.expectNone({ method: "POST", url: path });
+    },
+  );
+
+  it.each(["SUCCESS", "FAILED", "CANCELLED", "TIMEOUT"] as const)(
+    "does not render QR for %s",
+    async status => {
+      const fixture = render();
+
+      submit(fixture).flush({
+        ...tx,
+        status,
+        qrPayload,
+      });
+
+      await settleQr(fixture);
+
+      expect(renderQr).not.toHaveBeenCalled();
+      expect(
+        fixture.nativeElement.querySelector(".payment-qr img")
+      ).toBeNull();
+    },
+  );
+
+  it("removes the QR when the provider no longer supplies it", async () => {
+    const fixture = render();
+
+    submit(fixture).flush({ ...tx, qrPayload });
+    await settleQr(fixture);
+
+    expect(fixture.componentInstance.qrImageUrl()).toBe(qrImage);
+
+    vi.advanceTimersByTime(3000);
+
+    http.expectOne(statusPath).flush({
+      ...tx,
+      qrPayload: null,
+    });
+
+    await settleQr(fixture);
+
+    expect(fixture.componentInstance.qrImageUrl()).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(".payment-qr img")
+    ).toBeNull();
+
+    http.expectNone({ method: "POST", url: path });
+  });
+
+  it("removes the QR when the invoice balance changes", async () => {
+    const fixture = render();
+
+    submit(fixture).flush({ ...tx, qrPayload });
+    await settleQr(fixture);
+
+    expect(fixture.componentInstance.qrImageUrl()).toBe(qrImage);
+
+    fixture.componentRef.setInput("invoice", {
+      ...invoice,
+      outstandingAmount: 500000,
+    });
+
+    await settleQr(fixture);
+
+    expect(fixture.componentInstance.qrImageUrl()).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(".payment-qr img")
+    ).toBeNull();
+  });
+
+  it("keeps the HTTPS fallback when QR generation fails", async () => {
+    renderQr.mockRejectedValueOnce(
+      new Error("Synthetic renderer failure")
+    );
+
+    const fixture = render();
+
+    submit(fixture).flush({ ...tx, qrPayload });
+    await settleQr(fixture);
+
+    expect(fixture.componentInstance.qrImageUrl()).toBeNull();
+
+    expect(
+      fixture.nativeElement.querySelector("a").getAttribute("href")
+    ).toBe(tx.checkoutUrl);
+
+    http.expectNone({ method: "POST", url: path });
+  });
+
+  it("discards an asynchronous QR result after payment succeeds", async () => {
+    let finish!: (url: string) => void;
+
+    renderQr.mockReturnValueOnce(
+      new Promise<string>(resolve => {
+        finish = resolve;
+      })
+    );
+
+    const fixture = render();
+
+    submit(fixture).flush({ ...tx, qrPayload });
+    fixture.detectChanges();
+
+    expect(renderQr).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(3000);
+
+    http.expectOne(statusPath).flush({
+      ...tx,
+      status: "SUCCESS",
+      qrPayload: null,
+      billingApplied: false,
+    });
+
+    fixture.detectChanges();
+
+    finish(qrImage);
+
+    await settleQr(fixture);
+
+    expect(fixture.componentInstance.qrImageUrl()).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(".payment-qr img")
+    ).toBeNull();
   });
 
   it("restores a saved ID with GET, rejects an unsafe URL and ignores return query values", () => {

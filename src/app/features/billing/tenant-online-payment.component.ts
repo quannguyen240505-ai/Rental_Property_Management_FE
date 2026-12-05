@@ -1,9 +1,17 @@
-import { Component, DestroyRef, OnInit, computed, inject, input, output, signal } from "@angular/core";
+import { Component, DestroyRef, InjectionToken, OnInit, computed, effect, inject, input, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { catchError, exhaustMap, finalize, map, of, take, takeWhile, throwError, timeout, timer } from "rxjs";
+import * as QRCode from "qrcode";
 import { BillingService } from "./billing.service";
 import { Invoice, OnlinePaymentTransaction } from "./billing.models";
 import { formatVnd } from "../../shared/vnd-money.directive";
+
+export const PAYMENT_QR_RENDERER = new InjectionToken<
+  (payload: string, options: QRCode.QRCodeToDataURLOptions) => Promise<string>
+>("Payment QR renderer", {
+  providedIn: "root",
+  factory: () => (payload, options) => QRCode.toDataURL(payload, options),
+});
 
 const prefix = "tenant-online-payment:";
 const activeInvoiceKey = prefix + "active-invoice";
@@ -37,6 +45,17 @@ export function resumeOnlineInvoice(): string | null {
         }
         @if (transaction(); as tx) {
           <p role="status">{{ statusText() }}</p>
+          @if (qrImageUrl(); as imageUrl) {
+            <div class="payment-qr">
+              <img
+                [src]="imageUrl"
+                alt="M&#227; QR thanh to&#225;n payOS"
+                width="240"
+                height="240"
+              />
+              <p>Qu&#233;t m&#227; b&#7857;ng &#7913;ng d&#7909;ng ng&#226;n h&#224;ng.</p>
+            </div>
+          }
           @if (checkoutUrl(); as url) {
             <a [href]="url" rel="noopener noreferrer">Mở trang thanh toán</a>
           }
@@ -61,6 +80,22 @@ export function resumeOnlineInvoice(): string | null {
   `,
   styles: [`
     .checkout { margin-block: 1rem; }
+    .payment-qr {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-block: 1rem;
+      text-align: center;
+    }
+    .payment-qr img {
+      display: block;
+      width: 240px;
+      max-width: 100%;
+      height: auto;
+      background: white;
+      border: 1px solid #dce5e2;
+      border-radius: 8px;
+    }
     p { margin-block: .5rem; }
     a, button { display: inline-block; margin: .25rem .75rem .25rem 0; }
     a { color: #075c49; }
@@ -80,6 +115,7 @@ export class TenantOnlinePaymentComponent implements OnInit {
 
   private readonly api = inject(BillingService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly renderQr = inject(PAYMENT_QR_RENDERER);
   private storageKey = "";
 
   readonly eligible = computed(() => {
@@ -100,10 +136,41 @@ export class TenantOnlinePaymentComponent implements OnInit {
     }
   });
 
+  readonly qrPayload = computed(() => {
+    const tx = this.transaction();
+
+    if (
+      tx?.status !== "PENDING" ||
+      !this.eligible() ||
+      tx.amount !== this.invoice().outstandingAmount ||
+      typeof tx.qrPayload !== "string" ||
+      !tx.qrPayload.trim() ||
+      tx.qrPayload.length > 4096
+    ) {
+      return null;
+    }
+
+    return tx.qrPayload;
+  });
+
+  private readonly renderedQr = signal<{
+    payload: string;
+    url: string;
+  } | null>(null);
+
+  readonly qrImageUrl = computed(() => {
+    const payload = this.qrPayload();
+    const rendered = this.renderedQr();
+
+    return payload && rendered?.payload === payload
+      ? rendered.url
+      : null;
+  });
+
   readonly statusText = computed(() => {
     const tx = this.transaction();
     switch (tx?.status) {
-      case "PENDING": return this.checkoutUrl()
+      case "PENDING": return this.checkoutUrl() || this.qrImageUrl()
         ? "Đang chờ thanh toán hoặc xác minh."
         : "Đang chờ đối soát. Chưa có link thanh toán khả dụng.";
       case "TIMEOUT": return "Đang chờ đối soát. Vui lòng giữ nguyên giao dịch.";
@@ -115,6 +182,39 @@ export class TenantOnlinePaymentComponent implements OnInit {
       default: return "";
     }
   });
+
+  constructor() {
+    effect(onCleanup => {
+      const payload = this.qrPayload();
+      let active = true;
+
+      onCleanup(() => {
+        active = false;
+      });
+
+      this.renderedQr.set(null);
+
+      if (!payload) return;
+
+      void this.renderQr(payload, {
+        width: 240,
+        margin: 4,
+        errorCorrectionLevel: "M"
+      })
+        .then(url => {
+          if (
+            active &&
+            !this.destroyRef.destroyed &&
+            this.qrPayload() === payload
+          ) {
+            this.renderedQr.set({ payload, url });
+          }
+        })
+        .catch(() => {
+          // Keep the existing HTTPS checkout fallback.
+        });
+    });
+  }
 
   ngOnInit() {
     const invoice = this.invoice();
