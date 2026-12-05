@@ -53,5 +53,6 @@ export interface OnlinePaymentTransaction {
   provider: string;
   status: "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED" | "TIMEOUT";
   checkoutUrl: string | null;
+  qrPayload?: string | null;
   billingApplied: boolean;
 }

@@ -88,9 +88,18 @@ describe("Tenant online payment", () => {
     expect(fixture.nativeElement.querySelector("a").getAttribute("href")).toBe(tx.checkoutUrl);
   });
 
+  it("keeps the checkout link when a provider QR payload is present", () => {
+    const fixture = render();
+    submit(fixture).flush({ ...tx, qrPayload: "fixture-qr-payload" });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("a").getAttribute("href")).toBe(tx.checkoutUrl);
+    expect(fixture.nativeElement.textContent).not.toContain("fixture-qr-payload");
+    http.expectNone(() => true);
+  });
+
   it("restores a saved ID with GET, rejects an unsafe URL and ignores return query values", () => {
     const first = render();
-    submit(first).flush({ ...tx, checkoutUrl: null });
+    submit(first).flush({ ...tx, checkoutUrl: null, qrPayload: null });
     expect(content(first)).toContain("Đang chờ đối soát");
     first.destroy();
     history.replaceState(null, "", "/tenant/invoices?status=PAID&code=00&success=true");
@@ -191,7 +200,7 @@ describe("Tenant online payment", () => {
   it.each([["FAILED", "thất bại"], ["CANCELLED", "đã hủy"]] as const)(
     "displays %s and stops polling", (status, label) => {
       const fixture = render();
-      submit(fixture).flush({ ...tx, status });
+      submit(fixture).flush({ ...tx, status, qrPayload: "stale-fixture-qr" });
       expect(content(fixture)).toContain(label);
       expect(fixture.nativeElement.querySelector("a")).toBeNull();
       vi.advanceTimersByTime(30000);
