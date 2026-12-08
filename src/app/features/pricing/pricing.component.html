@@ -26,6 +26,7 @@
     @if (loaded() && !policies().length) {<p class="panel">Chưa có bảng giá trong khoảng thời gian đã chọn.</p>}
     @for (policy of policies(); track policy.policyId) {
       <article class="panel version"><div class="section-head"><div><h3>Phiên bản V{{policy.version}}</h3><p class="note">Áp dụng từ {{displayDate(policy.effectiveFrom)}} · {{policy.effectiveTo ? 'Đến trước ' + displayDate(policy.effectiveTo) : 'Chưa có ngày kết thúc'}}</p></div><span class="role">{{policyStatus(policy)}}</span></div>
+        @if (policy.changeReason) {<p class="note pricing-reason"><strong>Lý do thay đổi:</strong> {{policy.changeReason}}</p>}
         <div class="table-scroll"><table><thead><tr><th>Khoản thu</th><th>Loại</th><th>Đơn vị</th><th class="amount">Đơn giá (VND)</th></tr></thead><tbody>@for (item of policy.items; track item.chargeCode) {<tr><td><strong>{{item.description}}</strong><small class="charge-code">{{item.chargeCode}}</small></td><td>{{typeLabels[item.lineType]}}</td><td>{{unitLabels[item.unit]}}</td><td class="amount">{{formatPrice(item.unitPrice)}}</td></tr>}</tbody></table></div>
       </article>
     }
@@ -38,17 +39,22 @@
         <button id="effective-from-calendar" type="button" class="date-calendar" aria-label="Chọn ngày áp dụng" title="Chọn ngày áp dụng" (click)="openDatePicker(effectivePicker)" [disabled]="saving()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
         <input #effectivePicker id="effective-from-native" type="date" class="date-native" tabindex="-1" aria-label="Chọn ngày áp dụng" [value]="nativeDate(effectiveFrom())" (change)="applyPickedDate('effective',effectivePicker)" [disabled]="saving()">
       </div>
+        <div><label for="pricing-change-reason">Lý do thay đổi {{sourceVersion() === null ? '(không bắt buộc)' : '(bắt buộc)'}}</label>
+          <textarea id="pricing-change-reason" rows="3" maxlength="500" [required]="sourceVersion() !== null" [value]="changeReason()" (input)="setChangeReason($any($event.target).value)" [disabled]="saving()"></textarea>
+        </div>
+        <p class="note">Giá mới áp dụng theo ngày bắt đầu kỳ thuê; hóa đơn đã phát hành giữ nguyên. Internet và rác mặc định 50.000 đ/người/kỳ khi thiết lập lần đầu; OWNER có thể đổi giá. Phí giữ xe miễn phí.</p>
         <div class="draft-list">@for (item of draft(); track $index; let i = $index) {
           <fieldset [disabled]="saving()"><legend>Khoản thu {{i+1}}</legend><div class="draft-grid">
             <div><label [attr.for]="'type-'+i">Loại khoản thu</label><select [id]="'type-'+i" [ngModel]="item.lineType" [ngModelOptions]="{standalone:true}" (ngModelChange)="setType(i,$event)">@for (type of lineTypes; track type) {<option [value]="type">{{typeLabels[type]}}</option>}</select></div>
             <div><label [attr.for]="'code-'+i">Mã khoản thu</label><input [id]="'code-'+i" maxlength="64" [value]="item.chargeCode" (input)="editItem(i,'chargeCode',$any($event.target).value)" [readOnly]="item.lineType === 'ELECTRICITY' || item.lineType === 'WATER'"></div>
             <div><label [attr.for]="'desc-'+i">Tên khoản thu</label><input [id]="'desc-'+i" maxlength="255" [value]="item.description" (input)="editItem(i,'description',$any($event.target).value)"></div>
-            <div><label [attr.for]="'price-'+i">Đơn giá VND / {{draftUnit(item.lineType)}}</label><input [id]="'price-'+i" type="text" inputmode="numeric" [value]="item.unitPrice" (input)="editItem(i,'unitPrice',$any($event.target).value)" placeholder="Nhập số nguyên, kể cả 0"></div>
+            <div><label [attr.for]="'unit-'+i">Đơn vị tính</label><select [id]="'unit-'+i" [ngModel]="item.unit" [ngModelOptions]="{standalone:true}" (ngModelChange)="setUnit(i,$event)">@for (unit of draftUnits(item.lineType); track unit) {<option [value]="unit">{{unitLabels[unit]}}</option>}</select></div>
+            <div><label [attr.for]="'price-'+i">Đơn giá VND / {{unitLabels[item.unit]}}</label><input [id]="'price-'+i" type="text" inputmode="numeric" [value]="item.unitPrice" [readOnly]="item.chargeCode.trim() === 'PARKING' && item.unitPrice === '0'" (input)="editItem(i,'unitPrice',$any($event.target).value)" placeholder="Nhập số nguyên, kể cả 0"></div>
             <button type="button" class="secondary" (click)="removeItem(i)" [disabled]="draft().length <= 1">Bỏ khoản thu</button>
           </div></fieldset>
         }</div>
         <button type="button" class="secondary" (click)="addItem()" [disabled]="saving() || draft().length >= 100">+ Thêm khoản thu</button>
-        <p class="note">Tiền thuê lấy từ hợp đồng. Phụ phí chỉ được tính cho các phòng thuộc diện áp dụng. Khoản bị bỏ sẽ không có trong bảng giá mới.</p>
+        <p class="note">Tiền thuê lấy từ hợp đồng. Phụ phí chỉ được tính cho các phòng thuộc diện áp dụng. Khoản bị bỏ sẽ không có trong bảng giá mới (ngoại trừ mặc định INTERNET_WASTE khi thiết lập lần đầu). Nếu bảng giá cũ có mã INTERNET hoặc WASTE, hãy gộp thủ công thành INTERNET_WASTE trước khi lưu phiên bản mới.</p>
         <label class="confirmation"><input type="checkbox" [checked]="confirmed()" (change)="confirmed.set($any($event.target).checked)" [disabled]="saving()"> Tôi đã kiểm tra đầy đủ khoản thu và ngày hiệu lực của phiên bản mới.</label>
         @if (formError()) {<p class="error" role="alert">{{formError()}}</p>}
         <div class="actions"><button type="button" class="secondary" (click)="closeEditor()" [disabled]="saving()">Hủy</button><button id="pricing-save" type="submit" class="primary" [disabled]="saving() || !confirmed()">{{saving() ? 'Đang lưu...' : 'Lưu phiên bản mới'}}</button></div>

@@ -17,6 +17,7 @@ const url = `/api/properties/${propertyId}/pricing`;
 
 const payload: PricingUpdate = {
   effectiveFrom: '2027-01-01',
+  changeReason: 'New price',
   items: [
     {
       chargeCode: 'ELECTRICITY',
@@ -40,6 +41,7 @@ const policy: PricingPolicy = {
   version: 1,
   effectiveFrom: payload.effectiveFrom,
   effectiveTo: null,
+  changeReason: payload.changeReason ?? null,
   items: payload.items,
 };
 

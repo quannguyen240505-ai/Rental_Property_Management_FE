@@ -11,6 +11,7 @@ const electricity: PricingDraftItem = {
   chargeCode: 'ELECTRICITY',
   lineType: 'ELECTRICITY',
   description: 'Electricity',
+  unit: 'KWH',
   unitPrice: '3500',
 };
 
@@ -18,6 +19,7 @@ const parking: PricingDraftItem = {
   chargeCode: 'PARKING',
   lineType: 'SERVICE_FEE',
   description: 'Parking',
+  unit: 'ROOM_MONTH',
   unitPrice: '0',
 };
 
@@ -36,8 +38,8 @@ describe('Pricing validation', () => {
     expect(validateRange(start, '2026-12-01')).not.toBeNull();
   });
 
-  it('requires the first day of a month', () => {
-    expect(validatePricing('2027-01-15', [electricity]).ok).toBe(false);
+  it('accepts valid mid-month effective dates', () => {
+    expect(validatePricing('2027-01-15', [electricity]).ok).toBe(true);
   });
 
   it('accepts explicit zero prices', () => {
@@ -100,6 +102,34 @@ describe('Pricing validation', () => {
     expect(unitFor('OTHER')).toBe('ROOM_MONTH');
   });
 
+  it('retains person-based units in the write payload', () => {
+    const fee: PricingDraftItem = {...parking, chargeCode:'INTERNET_WASTE',unit:'PERSON_MONTH',unitPrice:'65000'};
+    const result = validatePricing(start, [fee]);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.items[0].unit).toBe('PERSON_MONTH');
+  });
+  it.each(['INTERNET','WASTE'])('rejects separate legacy fee %s in a new version', code => {
+    expect(validatePricing(start,[{...parking,chargeCode:code}]).ok).toBe(false);
+  });
+  it('rejects wrong combined fee unit and nonzero parking', () => {
+    expect(validatePricing(start,[{...parking,chargeCode:'INTERNET_WASTE'}]).ok).toBe(false);
+    expect(validatePricing(start,[{...parking,unitPrice:'1'}]).ok).toBe(false);
+  });
+  it('reserves room for the default charge on initial setup', () => {
+    const rows = Array.from({length:100}, (_,i) => ({...parking,chargeCode:'FEE_'+i}));
+    expect(validatePricing(start,rows,{latestStart:null,today:'2026-12-08',changeReason:''}).ok).toBe(false);
+  });
+  it('requires reason and future date after the latest version', () => {
+    const context = {latestStart:'2027-01-01',today:'2027-01-10',changeReason:'  '};
+    expect(validatePricing('2027-01-15',[electricity],context).ok).toBe(false);
+    context.changeReason='  New price  ';
+    expect(validatePricing('2027-01-10',[electricity],context).ok).toBe(false);
+    expect(validatePricing('2027-01-01',[electricity],{...context,today:'2026-12-01'}).ok).toBe(false);
+    const result=validatePricing('2027-01-15',[electricity],context);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.changeReason).toBe('New price');
+    expect(validatePricing('2027-01-15',[electricity],{...context,changeReason:'x'.repeat(501)}).ok).toBe(false);
+  });
   it('preserves normalized payload without changing draft data', () => {
     const draft = {...parking, description: ' Parking '};
     const result = validatePricing(start, [draft]);

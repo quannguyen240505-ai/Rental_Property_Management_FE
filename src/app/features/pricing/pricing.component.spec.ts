@@ -8,7 +8,7 @@ import { PricingComponent } from './pricing.component';
 import { PricingPolicy, PricingResponse } from './pricing.model';
 import { PricingService } from './pricing.service';
 const property = {id:'p1', name:'QA Property', address:'QA',description:null,contactPhone:null,createdAt:'',updatedAt:''};
-const policy: PricingPolicy = {policyId:'v1',version:1,effectiveFrom:'2026-12-01',effectiveTo:null,items:[{chargeCode:'ELECTRICITY',lineType:'ELECTRICITY',description:'Electricity',unit:'KWH',unitPrice:3500},{chargeCode:'PARKING',lineType:'SERVICE_FEE',description:'Parking',unit:'ROOM_MONTH',unitPrice:0}]};
+const policy: PricingPolicy = {policyId:'v1',version:1,effectiveFrom:'2026-12-01',effectiveTo:null,changeReason:null,items:[{chargeCode:'ELECTRICITY',lineType:'ELECTRICITY',description:'Electricity',unit:'KWH',unitPrice:3500},{chargeCode:'PARKING',lineType:'SERVICE_FEE',description:'Parking',unit:'ROOM_MONTH',unitPrice:0}]};
 const response = (policies: PricingPolicy[] = [policy]): PricingResponse => ({propertyId:'p1',currency:'VND',policies});
 
 describe('PricingComponent', () => {
@@ -17,13 +17,13 @@ describe('PricingComponent', () => {
   const api = {list:vi.fn(),publish:vi.fn()};
   const properties = {list:vi.fn()};
   beforeEach(() => {
-    vi.resetAllMocks(); role.set('OWNER');
+    vi.resetAllMocks(); vi.setSystemTime(new Date('2026-12-08T07:00:00Z')); role.set('OWNER');
     properties.list.mockReturnValue(of([property]));
     api.list.mockReturnValue(of(response()));
     api.publish.mockReturnValue(of({...policy,version:2,policyId:'v2',effectiveFrom:'2027-01-01'}));
     TestBed.configureTestingModule({imports:[PricingComponent],providers:[{provide:AuthService,useValue:{role}},{provide:PropertyService,useValue:properties},{provide:PricingService,useValue:api}]});
   });
-  afterEach(() => TestBed.resetTestingModule());
+  afterEach(() => {TestBed.resetTestingModule(); vi.useRealTimers();});
   function create() {fixture=TestBed.createComponent(PricingComponent); fixture.detectChanges(); return fixture.componentInstance;}
   function selected() {const c=create(); c.selectProperty('p1'); return c;}
   it('loads scoped properties and queries only the selected property',()=>{
@@ -41,12 +41,12 @@ describe('PricingComponent', () => {
     const c=selected();const later={...policy,version:3,policyId:'v3',effectiveFrom:'2027-02-01'};api.list.mockReturnValue(of(response([later,policy])));c.startNew();
     expect(api.list).toHaveBeenLastCalledWith('p1','1000-01-01','9999-12-31');expect(c.sourceVersion()).toBe(3);expect(c.draft()[1].unitPrice).toBe('0');c.editItem(0,'unitPrice','4500');expect(policy.items[0].unitPrice).toBe(3500);expect(c.confirmed()).toBe(false);
   });
-  it('starts a blank form for a property without any version',()=>{const c=selected();api.list.mockReturnValue(of(response([])));c.startNew();expect(c.sourceVersion()).toBeNull();expect(c.draft()[0].unitPrice).toBe('');});
+  it('starts a first setup with a blank row and the internet waste default',()=>{const c=selected();api.list.mockReturnValue(of(response([])));c.startNew();expect(c.sourceVersion()).toBeNull();expect(c.draft()[0].unitPrice).toBe('');expect(c.draft()[1]).toMatchObject({chargeCode:'INTERNET_WASTE',unit:'PERSON_MONTH',unitPrice:'50000'});});
   it('does not copy prices outside safe integer range',()=>{const c=selected();api.list.mockReturnValue(of(response([{...policy,items:[{...policy.items[0],unitPrice:9007199254740992}]}])));c.startNew();expect(c.editor()).toBe(false);expect(c.error()).not.toBe('');});
-  it('blocks incomplete data and requires explicit confirmation',()=>{const c=selected();c.startNew();c.editItem(0,'unitPrice','');c.confirmed.set(true);c.publish();expect(api.publish).not.toHaveBeenCalled();c.editItem(0,'unitPrice','4000');c.publish();expect(api.publish).not.toHaveBeenCalled();});
-  it('publishes full version and refreshes history after success',()=>{const c=selected();c.startNew();c.setEffectiveFrom('2027-01-01');c.editItem(0,'unitPrice','4000');c.confirmed.set(true);c.publish();expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-01-01',items:[{...policy.items[0],unitPrice:4000},policy.items[1]]});expect(c.editor()).toBe(false);expect(c.notice()).toContain('V2');expect(api.list).toHaveBeenLastCalledWith('p1','2027-01-01','2027-02-01');});
-  it('preserves draft on conflict without reporting success',()=>{const c=selected();c.startNew();c.confirmed.set(true);api.publish.mockReturnValue(throwError(()=>({status:409})));c.publish();expect(c.editor()).toBe(true);expect(c.draft().length).toBe(2);expect(c.formError()).not.toBe('');expect(c.notice()).toBe('');});
-  it('blocks duplicate publication and changes while saving',()=>{const c=selected();c.startNew();c.confirmed.set(true);const pending=new Subject<PricingPolicy>();api.publish.mockReturnValue(pending);c.publish();c.publish();c.closeEditor();c.selectProperty('');expect(api.publish).toHaveBeenCalledTimes(1);expect(c.editor()).toBe(true);expect(c.propertyId()).toBe('p1');pending.error({status:409});expect(c.saving()).toBe(false);});
+  it('blocks incomplete data and requires explicit confirmation',()=>{const c=selected();c.startNew();c.setChangeReason('New price');c.editItem(0,'unitPrice','');c.confirmed.set(true);c.publish();expect(api.publish).not.toHaveBeenCalled();c.editItem(0,'unitPrice','4000');c.publish();expect(api.publish).not.toHaveBeenCalled();});
+  it('publishes full version and refreshes history after success',()=>{const c=selected();c.startNew();c.setChangeReason('New price');c.setEffectiveFrom('2027-01-01');c.editItem(0,'unitPrice','4000');c.confirmed.set(true);c.publish();expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-01-01',changeReason:'New price',items:[{...policy.items[0],unitPrice:4000},policy.items[1]]});expect(c.editor()).toBe(false);expect(c.notice()).toContain('V2');expect(api.list).toHaveBeenLastCalledWith('p1','2027-01-01','2027-02-01');});
+  it('preserves draft on conflict without reporting success',()=>{const c=selected();c.startNew();c.setChangeReason('New price');c.confirmed.set(true);api.publish.mockReturnValue(throwError(()=>({status:409})));c.publish();expect(c.editor()).toBe(true);expect(c.draft().length).toBe(2);expect(c.formError()).not.toBe('');expect(c.notice()).toBe('');});
+  it('blocks duplicate publication and changes while saving',()=>{const c=selected();c.startNew();c.setChangeReason('New price');c.confirmed.set(true);const pending=new Subject<PricingPolicy>();api.publish.mockReturnValue(pending);c.publish();c.publish();c.closeEditor();c.selectProperty('');expect(api.publish).toHaveBeenCalledTimes(1);expect(c.editor()).toBe(true);expect(c.propertyId()).toBe('p1');pending.error({status:409});expect(c.saving()).toBe(false);});
   it('uses Vietnamese dates and removes technical requirement labels',()=>{
     const c=selected();
     c.changeRange('from','2026-12-01'); c.changeRange('to','2027-02-01'); c.load();
@@ -79,12 +79,12 @@ describe('PricingComponent', () => {
     expect(from.value).toBe('31/02/2027');
   });
   it('converts the effective-date field to ISO without changing the write contract',()=>{
-    const c=selected(); c.startNew(); fixture.detectChanges();
+    const c=selected(); c.startNew();c.setChangeReason('New price'); fixture.detectChanges();
     const root: HTMLElement=fixture.nativeElement;
     const input=root.querySelector<HTMLInputElement>('#effective-from')!;
     input.value='01/02/2027'; input.dispatchEvent(new Event('input'));
     c.confirmed.set(true); c.publish();
-    expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-02-01',items:policy.items});
+    expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-02-01',changeReason:'New price',items:policy.items});
   });
   it('handles failed history lookup without enabling a fabricated draft',()=>{const c=selected();api.list.mockReturnValue(throwError(()=>({status:403})));c.startNew();expect(c.editor()).toBe(false);expect(c.error()).not.toBe('');});
 
@@ -185,10 +185,10 @@ describe('PricingComponent', () => {
     choose('price-from','2026-12-01','01/12/2026');
     choose('price-to','2027-03-01','01/03/2027');
     c.load(); expect(api.list).toHaveBeenLastCalledWith('p1','2026-12-01','2027-03-01');
-    c.startNew(); fixture.detectChanges();
+    c.startNew(); c.setChangeReason('New price'); fixture.detectChanges();
     choose('effective-from','2027-03-01','01/03/2027');
     c.confirmed.set(true); c.publish();
-    expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-03-01',items:policy.items});
+    expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-03-01',changeReason:'New price',items:policy.items});
   });
   it('opens the native picker from the calendar button', () => {
     selected(); fixture.detectChanges();
@@ -199,7 +199,7 @@ describe('PricingComponent', () => {
     root.querySelector<HTMLButtonElement>('#price-from-calendar')!.click();
     expect(show).toHaveBeenCalledTimes(1);
   });
-  it('rejects invalid masked dates and preserves the first-of-month rule', () => {
+  it('rejects invalid masked filter dates and accepts a valid mid-month effective date', () => {
     const c = selected(); fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     const from = root.querySelector<HTMLInputElement>('#price-from')!;
@@ -208,7 +208,34 @@ describe('PricingComponent', () => {
     c.startNew(); fixture.detectChanges();
     const effective = root.querySelector<HTMLInputElement>('#effective-from')!;
     effective.value = '15032027'; effective.dispatchEvent(new Event('input'));
-    c.confirmed.set(true); c.publish();
+    c.setChangeReason('New price'); c.confirmed.set(true); c.publish();
+    expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-03-15',changeReason:'New price',items:policy.items});
+  });
+  it('copies person-based fees unchanged and renders the reason history', async () => {
+    const fee: PricingPolicy['items'][number] = {chargeCode:'INTERNET_WASTE',lineType:'SERVICE_FEE',description:'Internet and waste',unit:'PERSON_MONTH',unitPrice:65000};
+    const latest = {...policy,changeReason:'Previous update',items:[fee]};
+    api.list.mockReturnValue(of(response([latest])));
+    const c=selected(); c.startNew(); fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const root: HTMLElement=fixture.nativeElement;
+    expect(root.querySelector('.pricing-reason')?.textContent).toContain('Previous update');
+    expect(root.querySelector<HTMLSelectElement>('#unit-0')?.value).toBe('PERSON_MONTH');
+    expect(c.draft()[0].unit).toBe('PERSON_MONTH');
+    c.setEffectiveFrom('2027-03-15'); c.setChangeReason('Next update'); c.confirmed.set(true); c.publish();
+    expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2027-03-15',changeReason:'Next update',items:[fee]});
+  });
+  it('requires reason before publishing and invalidates confirmation on editing it', () => {
+    const c=selected(); c.startNew(); c.confirmed.set(true); c.publish();
     expect(api.publish).not.toHaveBeenCalled(); expect(c.formError()).not.toBe('');
+    c.setChangeReason('New price'); expect(c.confirmed()).toBe(false);
+  });
+  it('publishes the owner-selected initial internet rate without requiring a reason', () => {
+    api.list.mockReturnValue(of(response([])));
+    const c=selected(); c.startNew(); c.removeItem(0);
+    c.editItem(0,'unitPrice','60000'); c.confirmed.set(true); c.publish();
+    expect(api.publish).toHaveBeenCalledWith('p1',{effectiveFrom:'2026-12-01',items:[{chargeCode:'INTERNET_WASTE',lineType:'SERVICE_FEE',description:'Internet và rác',unit:'PERSON_MONTH',unitPrice:60000}]});
+  });
+  it('keeps parking price read-only when zero', () => {
+    const c=selected(); c.startNew(); fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#price-1')?.readOnly).toBe(true);
   });
 });

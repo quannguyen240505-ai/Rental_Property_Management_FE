@@ -7,7 +7,7 @@ import { PropertyService } from '../properties/property.service';
 import { PropertyItem } from '../properties/property.model';
 import { PricingService } from './pricing.service';
 import { PricingLineType, PricingPolicy, PricingUnit } from './pricing.model';
-import { PricingDraftItem, unitFor, validDate, validatePricing, validateRange } from './pricing.validation';
+import { PricingDraftItem, unitFor, unitsFor, validDate, validatePricing, validateRange } from './pricing.validation';
 
 function todayVN(): string {
   const parts = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Ho_Chi_Minh', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
@@ -17,6 +17,12 @@ function nextMonth(date: string): string {
   const year = Number(date.slice(0,4)), month = Number(date.slice(5,7));
   if (year === 9999 && month === 12) return '9999-12-31';
   return `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2,'0')}-01`;
+}
+function nextDay(date: string): string {
+  const value = new Date(date + 'T00:00:00Z');
+  value.setUTCDate(value.getUTCDate() + 1);
+  const result = value.toISOString().slice(0,10);
+  return validDate(result) ? result : '';
 }
 function errorText(err: {status?: number}): string {
   switch (err?.status) {
@@ -28,7 +34,8 @@ function errorText(err: {status?: number}): string {
     default: return 'Không thể kết nối hoặc xử lý yêu cầu. Vui lòng thử lại.';
   }
 }
-const blank = (): PricingDraftItem => ({chargeCode:'',lineType:'SERVICE_FEE',description:'',unitPrice:''});
+const blank = (): PricingDraftItem => ({chargeCode:'',lineType:'SERVICE_FEE',description:'',unit:'ROOM_MONTH',unitPrice:''});
+const initialInternetWaste = (): PricingDraftItem => ({chargeCode:'INTERNET_WASTE',lineType:'SERVICE_FEE',description:'Internet và rác',unit:'PERSON_MONTH',unitPrice:'50000'});
 const money = new Intl.NumberFormat('vi-VN');
 
 @Component({selector:'app-pricing', standalone:true, imports:[FormsModule], templateUrl:'./pricing.component.html', styleUrl:'./pricing.component.css', changeDetection:ChangeDetectionStrategy.OnPush})
@@ -56,12 +63,14 @@ export class PricingComponent implements OnInit {
   readonly editor = signal(false);
   readonly sourceVersion = signal<number | null>(null);
   readonly effectiveFrom = signal('');
+  readonly latestStart = signal<string | null>(null);
+  readonly changeReason = signal('');
   readonly draft = signal<PricingDraftItem[]>([]);
   readonly confirmed = signal(false);
   readonly formError = signal('');
   readonly lineTypes: PricingLineType[] = ['ELECTRICITY','WATER','SERVICE_FEE','OTHER'];
   readonly typeLabels: Record<PricingLineType,string> = {ELECTRICITY:'Điện',WATER:'Nước',SERVICE_FEE:'Phí dịch vụ',OTHER:'Khác'};
-  readonly unitLabels: Record<PricingUnit,string> = {KWH:'kWh',M3:'m³',ROOM_MONTH:'Phòng/tháng'};
+  readonly unitLabels: Record<PricingUnit,string> = {KWH:'kWh',M3:'m³',ROOM_MONTH:'Phòng/kỳ',PERSON_MONTH:'Người/kỳ'};
 
   ngOnInit(): void { this.loadProperties(); }
   loadProperties(): void {
@@ -169,6 +178,16 @@ export class PricingComponent implements OnInit {
     return Number.isSafeInteger(value) && value >= 0 ? money.format(value) + ' đ' : 'Ngoài giới hạn hiển thị an toàn';
   }
   draftUnit(type: PricingLineType): string { return this.unitLabels[unitFor(type)]; }
+  draftUnits(type: PricingLineType): PricingUnit[] { return unitsFor(type); }
+  setUnit(index: number, unit: PricingUnit): void {
+    if (!this.editor() || this.saving()) return;
+    this.draft.update(rows => rows.map((r,i) => i === index && unitsFor(r.lineType).includes(unit) ? {...r,unit} : r));
+    this.confirmed.set(false); this.formError.set('');
+  }
+  setChangeReason(value: string): void {
+    if (!this.editor() || this.saving()) return;
+    this.changeReason.set(value); this.confirmed.set(false); this.formError.set('');
+  }
   startNew(): void {
     if (!this.isOwner() || !this.selectedProperty() || this.busy() || this.editor()) return;
     const id = this.propertyId();
@@ -182,36 +201,43 @@ export class PricingComponent implements OnInit {
           this.error.set('Bảng giá mới nhất có đơn giá ngoài giới hạn số nguyên an toàn. Không thể sao chép.'); return;
         }
         const next = nextMonth(this.today);
-        const earliest = latest ? nextMonth(latest.effectiveFrom) : this.today.slice(0,7)+'-01';
+        const earliest = latest ? nextDay(latest.effectiveFrom) : this.today.slice(0,7)+'-01';
         this.sourceVersion.set(latest?.version ?? null);
-        this.effectiveFrom.set(latest ? (earliest > next ? earliest : next) : earliest);
-        this.draft.set(latest ? latest.items.map(i => ({chargeCode:i.chargeCode,lineType:i.lineType,description:i.description,unitPrice:String(i.unitPrice)})) : [blank()]);
+        this.latestStart.set(latest?.effectiveFrom ?? null);
+        this.changeReason.set('');
+        this.effectiveFrom.set(latest ? (earliest ? (earliest > next ? earliest : next) : '') : earliest);
+        this.draft.set(latest ? latest.items.map(i => ({chargeCode:i.chargeCode,lineType:i.lineType,description:i.description,unit:i.unit,unitPrice:String(i.unitPrice)})) : [blank(), initialInternetWaste()]);
         this.confirmed.set(false); this.editor.set(true);
       },error: err => this.error.set(errorText(err))});
   }
   setEffectiveFrom(value: string): void { if (!this.saving()) {this.effectiveFrom.set(value); this.confirmed.set(false); this.formError.set('');} }
   editItem(index: number, field: 'chargeCode'|'description'|'unitPrice', value: string): void {
     if (!this.editor() || this.saving()) return;
-    this.draft.update(rows => rows.map((r,i) => i === index ? {...r,[field]:value} : r)); this.confirmed.set(false); this.formError.set('');
+    this.draft.update(rows => rows.map((r,i) => {
+      if (i !== index) return r;
+      if (field === 'chargeCode' && value.trim() === 'INTERNET_WASTE') return {...r,chargeCode:value,lineType:'SERVICE_FEE',unit:'PERSON_MONTH'};
+      if (field === 'chargeCode' && value.trim() === 'PARKING') return {...r,chargeCode:value,unitPrice:'0'};
+      return {...r,[field]:value};
+    })); this.confirmed.set(false); this.formError.set('');
   }
   setType(index: number, type: PricingLineType): void {
     if (!this.editor() || this.saving() || !this.lineTypes.includes(type)) return;
-    this.draft.update(rows => rows.map((r,i) => i !== index ? r : {...r,lineType:type,chargeCode:type === 'ELECTRICITY' || type === 'WATER' ? type : ['ELECTRICITY','WATER','RENT'].includes(r.chargeCode) ? '' : r.chargeCode}));
+    this.draft.update(rows => rows.map((r,i) => i !== index ? r : {...r,lineType:type,unit:unitsFor(type).includes(r.unit) ? r.unit : unitFor(type),chargeCode:type === 'ELECTRICITY' || type === 'WATER' ? type : ['ELECTRICITY','WATER','RENT'].includes(r.chargeCode) ? '' : r.chargeCode}));
     this.confirmed.set(false); this.formError.set('');
   }
   addItem(): void { if (this.editor() && !this.saving() && this.draft().length < 100) {this.draft.update(r => [...r,blank()]); this.confirmed.set(false);} }
   removeItem(index: number): void { if (this.editor() && !this.saving() && this.draft().length > 1) {this.draft.update(r => r.filter((_,i) => i !== index)); this.confirmed.set(false);} }
-  closeEditor(): void { if (!this.saving()) {this.editor.set(false); this.draft.set([]); this.confirmed.set(false); this.formError.set('');} }
+  closeEditor(): void { if (!this.saving()) {this.editor.set(false); this.draft.set([]); this.changeReason.set(''); this.latestStart.set(null); this.confirmed.set(false); this.formError.set('');} }
   publish(): void {
     if (!this.isOwner() || !this.editor() || this.busy() || !this.selectedProperty()) return;
-    const result = validatePricing(this.effectiveFrom(),this.draft());
+    const result = validatePricing(this.effectiveFrom(),this.draft(),{latestStart:this.latestStart(),today:todayVN(),changeReason:this.changeReason()});
     if (!result.ok) {this.formError.set(result.error); return;}
     if (!this.confirmed()) {this.formError.set('Hãy xác nhận toàn bộ khoản thu trước khi lưu.'); return;}
     const id = this.propertyId();
     this.saving.set(true); this.formError.set('');
     this.api.publish(id,result.value).pipe(takeUntilDestroyed(this.destroyRef),finalize(() => this.saving.set(false)))
       .subscribe({next: policy => {
-        this.editor.set(false); this.confirmed.set(false); this.draft.set([]);
+        this.editor.set(false); this.confirmed.set(false); this.draft.set([]); this.changeReason.set(''); this.latestStart.set(null);
         this.notice.set(`Đã lưu phiên bản V${policy.version}.`);
         this.from.set(policy.effectiveFrom); this.to.set(nextMonth(policy.effectiveFrom));
         this.readHistory(id);

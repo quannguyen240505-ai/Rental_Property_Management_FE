@@ -9,6 +9,7 @@ export interface PricingDraftItem {
   chargeCode: string;
   lineType: PricingLineType;
   description: string;
+  unit: PricingUnit;
   unitPrice: string;
 }
 
@@ -43,16 +44,30 @@ export function unitFor(type: PricingLineType): PricingUnit {
   return 'ROOM_MONTH';
 }
 
+export function unitsFor(type: PricingLineType): PricingUnit[] {
+  return type === 'SERVICE_FEE' || type === 'OTHER'
+    ? ['ROOM_MONTH', 'PERSON_MONTH'] : [unitFor(type)];
+}
+
 export function validatePricing(
   effectiveFrom: string,
   drafts: PricingDraftItem[],
+  context?: { latestStart: string | null; today: string; changeReason: string },
 ): ValidationResult {
   const fail = (error: string): ValidationResult => ({
     ok: false, error,
   });
 
-  if (!validDate(effectiveFrom) || !effectiveFrom.endsWith('-01')) {
-    return fail('Ngày hiệu lực phải là ngày đầu tháng.');
+  if (!validDate(effectiveFrom)) {
+    return fail('Ngày hiệu lực không hợp lệ.');
+  }
+  const reason = context?.changeReason.trim() ?? '';
+  if (reason.length > 500) return fail('Lý do thay đổi tối đa 500 ký tự.');
+  if (context?.latestStart != null) {
+    if (effectiveFrom <= context.latestStart || effectiveFrom <= context.today) {
+      return fail('Ngày hiệu lực phải sau hôm nay và sau phiên bản mới nhất.');
+    }
+    if (!reason) return fail('Vui lòng nhập lý do thay đổi bảng giá.');
   }
 
   if (!drafts.length || drafts.length > 100) {
@@ -91,6 +106,15 @@ export function validatePricing(
       return fail(prefix + 'Loại và mã khoản thu không phù hợp.');
     }
 
+    if (!unitsFor(type).includes(draft.unit)) {
+      return fail(prefix + 'Đơn vị tính không phù hợp với loại khoản thu.');
+    }
+    if (code === 'INTERNET' || code === 'WASTE') {
+      return fail(prefix + 'Gộp phí Internet và rác thành INTERNET_WASTE.');
+    }
+    if (code === 'INTERNET_WASTE' && (type !== 'SERVICE_FEE' || draft.unit !== 'PERSON_MONTH')) {
+      return fail(prefix + 'INTERNET_WASTE phải là phí dịch vụ theo người/kỳ.');
+    }
     if (!/^\d+$/.test(price)) {
       return fail(prefix + 'Đơn giá phải là số nguyên không âm.');
     }
@@ -101,19 +125,24 @@ export function validatePricing(
       return fail(prefix + 'Đơn giá vượt giới hạn cho phép.');
     }
 
+    if (code === 'PARKING' && amount !== 0) return fail(prefix + 'Phí giữ xe phải bằng 0.');
     codes.add(code);
 
     items.push({
       chargeCode: code,
       lineType: type,
       description,
-      unit: unitFor(type),
+      unit: draft.unit,
       unitPrice: amount,
     });
   }
 
+  if (context?.latestStart === null && items.length === 100 && !codes.has('INTERNET_WASTE')) {
+    return fail('Bảng giá đầu tiên cần chừa chỗ cho khoản INTERNET_WASTE mặc định.');
+  }
+
   return {
     ok: true,
-    value: { effectiveFrom, items },
+    value: { effectiveFrom, items, ...(reason ? {changeReason: reason} : {}) },
   };
 }
