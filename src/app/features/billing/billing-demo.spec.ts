@@ -18,6 +18,9 @@ describe("Billing financial regression", () => {
     list: vi.fn(),
     debts: vi.fn().mockReturnValue(of({})),
     paymentHistory: vi.fn().mockReturnValue(of([])),
+    paymentCollections: vi.fn().mockReturnValue(of([])),
+    cashHandover: vi.fn().mockReturnValue(of(null)),
+    invoice: vi.fn().mockReturnValue(of({})),
     partialPaymentApprovals: vi.fn().mockReturnValue(of([])),
     paymentExtensionDetails: vi.fn().mockReturnValue(of({
       originalDueDate: null, effectiveDueDate: null, earliestRequestedDueDate: null, maxDueDate: null,
@@ -32,7 +35,7 @@ describe("Billing financial regression", () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: BillingService, useValue: api },
-        { provide: AuthService, useValue: { role } },
+        { provide: AuthService, useValue: { role, userId: () => id } },
         provideHttpClient(),
       ],
     });

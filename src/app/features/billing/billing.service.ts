@@ -3,6 +3,9 @@ import { HttpClient } from "@angular/common/http";
 import {
   Invoice,
   InvoiceRequest,
+  PaymentCollection,
+  CollectionVerificationResult,
+  InvoiceCashHandover,
   MeterReading,
   MeterReadingRequest,
   OnlinePaymentRequest,
@@ -45,6 +48,46 @@ export interface InvoicePage {
 }
 @Injectable({ providedIn: "root" })
 export class BillingService {
+  recordStaffCollection(id: string, body: {
+    amount: number;
+    paymentMethod: "CASH" | "BANK_TRANSFER";
+    reference: string;
+    idempotencyKey: string;
+    approvalId?: string;
+  }) {
+    return this.http.post<PaymentCollection>(
+      `${this.collectionsUrl(id)}`, body,
+    );
+  }
+  paymentCollections(id: string) {
+    return this.http.get<PaymentCollection[]>(this.collectionsUrl(id));
+  }
+  verifyCollection(id: string, collectionId: string, idempotencyKey: string) {
+    return this.http.post<CollectionVerificationResult>(
+      `${this.collectionsUrl(id)}/${encodeURIComponent(collectionId)}/verify`,
+      { idempotencyKey },
+    );
+  }
+  requestCashHandover(id: string, collectionId: string, reference: string, idempotencyKey: string) {
+    return this.http.post<InvoiceCashHandover>(
+      `${this.collectionsUrl(id)}/${encodeURIComponent(collectionId)}/cash-handover`,
+      { reference, idempotencyKey },
+    );
+  }
+  cashHandover(id: string, collectionId: string) {
+    return this.http.get<InvoiceCashHandover>(
+      `${this.collectionsUrl(id)}/${encodeURIComponent(collectionId)}/cash-handover`,
+    );
+  }
+  confirmCashHandover(id: string, collectionId: string, idempotencyKey: string) {
+    return this.http.post<InvoiceCashHandover>(
+      `${this.collectionsUrl(id)}/${encodeURIComponent(collectionId)}/cash-handover/confirm`,
+      { idempotencyKey },
+    );
+  }
+  private collectionsUrl(id: string) {
+    return `/api/invoices/${encodeURIComponent(id)}/payment-collections`;
+  }
   paymentExtensionDetails(id: string) {
     return this.http.get<PaymentExtensionDetails>(`${this.extensionsUrl(id)}/details`);
   }

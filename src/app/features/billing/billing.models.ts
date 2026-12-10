@@ -26,6 +26,55 @@ export interface Invoice extends Omit<InvoiceRequest, 'lines'> {
   createdBy: string; createdAt: string; lines: InvoiceLine[];
 }
 
+export type CollectionStatus = "PENDING_OWNER_VERIFICATION" | "APPLIED" | "RECONCILIATION_REQUIRED";
+export interface PaymentCollection {
+  id: string;
+  invoiceId: string;
+  propertyId: string;
+  staffUserId: string;
+  amount: number;
+  paymentMethod: "CASH" | "BANK_TRANSFER";
+  approvalId: string | null;
+  reference: string;
+  idempotencyKey: string;
+  recordedAt: string;
+  status: CollectionStatus;
+  discrepancyCode: string | null;
+  verificationDiscrepancyCode: string | null;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  paymentApplicationId: string | null;
+  verificationIdempotencyKey: string | null;
+}
+
+export interface CollectionVerificationResult {
+  collectionId: string;
+  invoiceId: string;
+  status: "APPLIED" | "RECONCILIATION_REQUIRED";
+  paymentApplicationId: string | null;
+  discrepancyCode: string | null;
+  verifiedBy: string;
+  verifiedAt: string;
+  idempotencyKey: string;
+}
+
+export interface InvoiceCashHandover {
+  id: string;
+  collectionId: string;
+  invoiceId: string;
+  propertyId: string;
+  staffUserId: string;
+  amount: number;
+  collectionReference: string;
+  reference: string;
+  requestIdempotencyKey: string;
+  handedOverAt: string;
+  status: "PENDING_OWNER_CONFIRMATION" | "CONFIRMED";
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  confirmationIdempotencyKey: string | null;
+}
+
 export interface PaymentExtension {
   id: string;
   invoiceId: string;

@@ -2,6 +2,7 @@ import { ManualInvoicePaymentComponent } from "./manual-invoice-payment.componen
 import { DebtSummaryComponent } from "./debt-summary.component";
 import { PaymentHistoryComponent } from "./payment-history.component";
 import { PaymentExtensionsComponent } from "./payment-extensions.component";
+import { InvoiceCollectionsComponent } from "./invoice-collections.component";
 import { MeterEvidenceComponent } from "./meter-evidence.component";
 import { HttpEventType } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
@@ -55,6 +56,7 @@ const newLine = (): InvoiceLineRequest => ({
     DebtSummaryComponent,
     PaymentHistoryComponent,
     PaymentExtensionsComponent,
+    InvoiceCollectionsComponent,
     MeterEvidenceComponent,
   ],
   templateUrl: "./billing.component.html",
@@ -63,6 +65,9 @@ const newLine = (): InvoiceLineRequest => ({
 export class BillingComponent {
   private readonly auth = inject(AuthService, { optional: true });
   readonly isStaff = () => this.auth?.role() === "STAFF";
+  readonly currentRole = () => this.auth?.role() === "OWNER" || this.auth?.role() === "STAFF"
+    ? this.auth.role() as "OWNER" | "STAFF" : null;
+  readonly currentActorId = () => this.auth?.userId?.() ?? null;
   readonly roomInvoices = signal<Invoice[]>([]);
   readonly invoiceHistory = signal<Invoice[]>([]);
   readonly replacementConflict = signal(false);
@@ -111,6 +116,10 @@ export class BillingComponent {
   onPaymentRecorded(invoice: Invoice) {
     this.showInvoice(invoice);
     this.debtRefresh.update((n) => n + 1);
+  }
+  onCollectionInvoiceRefreshed(invoice: Invoice) {
+    if (this.invoice()?.id === invoice.id) this.showInvoice(invoice);
+    this.debtRefresh.update(n => n + 1);
   }
   onExtensionRefreshed(invoice: Invoice) {
     this.invoice.set(invoice);

@@ -396,6 +396,14 @@
           [refresh]="debtRefresh()"
           [showReference]="!isStaff()"
         />
+        @if ((currentRole() === "OWNER" || currentRole() === "STAFF") && inv.status !== "DRAFT" && inv.status !== "CANCELLED") {
+          <app-invoice-collections
+            [invoice]="inv"
+            [role]="currentRole()"
+            [actorId]="currentActorId()"
+            (invoiceRefreshed)="onCollectionInvoiceRefreshed($event)"
+          />
+        }
         @if (!isStaff() && inv.status !== "DRAFT" && inv.status !== "CANCELLED") {
           <app-payment-extensions
             [invoice]="inv" mode="owner"
