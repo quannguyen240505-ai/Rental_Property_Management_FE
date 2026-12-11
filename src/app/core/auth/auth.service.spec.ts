@@ -60,6 +60,8 @@ describe("AuthService", () => {
     );
     expect(sessionStorage.getItem("role")).toBe("OWNER");
     expect(sessionStorage.getItem("expiresAt")).toBe(loginResponse.expiresAt);
+    expect(sessionStorage.getItem("userId")).toBe(loginResponse.userId);
+    expect(auth.userId()).toBe(loginResponse.userId);
     expect(auth.isAuthenticated()).toBe(true);
   });
 
@@ -94,6 +96,7 @@ describe("AuthService", () => {
 
     expect(sessionStorage.getItem("accessToken")).toBeNull();
     expect(sessionStorage.getItem("role")).toBeNull();
+    expect(sessionStorage.getItem("userId")).toBeNull();
     expect(localStorage.getItem("accessToken")).toBeNull();
     expect(localStorage.getItem("role")).toBeNull();
     expect(auth.token()).toBeNull();

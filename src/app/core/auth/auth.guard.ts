@@ -47,3 +47,10 @@ export const tenantGuard: CanActivateFn = () => {
   if (auth.role() !== "TENANT") return router.createUrlTree(["/profile"]);
   return true;
 };
+
+export const staffBillingGuard: CanActivateFn = () => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  if (!auth.isAuthenticated()) return router.createUrlTree(["/login"]);
+  return auth.role() === "STAFF" ? true : router.createUrlTree(["/profile"]);
+};
