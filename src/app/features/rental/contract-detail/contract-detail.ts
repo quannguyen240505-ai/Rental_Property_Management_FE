@@ -1,14 +1,11 @@
 import { ContractDepositTopupComponent } from "../../payment/contract-deposit-topup.component";
-import { FormsModule } from "@angular/forms";
 import { forkJoin, of, switchMap } from "rxjs";
 import { DemoDataService } from "../../../shared/demo-data.service";
-import {
-  VndMoneyDirective,
-  formatVnd,
-} from "../../../shared/vnd-money.directive";
+import { formatVnd } from "../../../shared/vnd-money.directive";
 import { RoomService } from "../../rooms/room.service";
 import { PaymentService, DepositReceipt } from "../../payment/payment.service";
 import { CommonModule } from "@angular/common";
+import { FormsModule } from "@angular/forms";
 import { HttpErrorResponse } from "@angular/common/http";
 import {
   ChangeDetectionStrategy,
@@ -35,9 +32,8 @@ import { RentalService } from "../rental.service";
   standalone: true,
   imports: [
     CommonModule,
-    RouterLink,
     FormsModule,
-    VndMoneyDirective,
+    RouterLink,
     ContractDepositTopupComponent,
   ],
   templateUrl: "./contract-detail.html",
@@ -155,7 +151,7 @@ export class ContractDetail implements OnInit {
   readonly activating = signal(false);
   readonly activateError = signal("");
   readonly checkoutDate = signal("");
-  readonly deductionAmount = signal(0);
+  readonly usedRoomOnCheckoutDate = signal<boolean | null>(null);
   readonly checkoutNotes = signal("");
 
   readonly checkingOut = signal(false);
@@ -194,7 +190,7 @@ export class ContractDetail implements OnInit {
           this.loadReceipts();
           this.loadDepositSummary(data.id);
 
-          if (data.status === "ENDED") {
+          if (data.status === "ACTIVE" || data.status === "ENDED") {
             this.loadSettlement(data.id);
           }
         },
@@ -287,12 +283,12 @@ export class ContractDetail implements OnInit {
     const current = this.contract();
 
     // Chỉ hợp đồng ACTIVE mới được checkout
-    if (!current || current.status !== "ACTIVE" || this.checkingOut()) {
+    if (!current || current.status !== "ACTIVE" || this.checkingOut() || this.settlement()) {
       return;
     }
 
     const date = this.checkoutDate();
-    const deduction = this.deductionAmount();
+    const usedRoomOnCheckoutDate = this.usedRoomOnCheckoutDate();
     const notes = this.checkoutNotes().trim();
 
     if (!date || date < current.startDate) {
@@ -300,13 +296,8 @@ export class ContractDetail implements OnInit {
       return;
     }
 
-    if (
-      !Number.isSafeInteger(deduction) ||
-      deduction < 0 ||
-      !this.depositSummary() ||
-      deduction > this.depositSummary()!.depositApplied
-    ) {
-      this.checkoutError.set("Số tiền khấu trừ không hợp lệ.");
+    if (usedRoomOnCheckoutDate === null) {
+      this.checkoutError.set("Chọn tình trạng sử dụng phòng trong ngày trả.");
       return;
     }
 
@@ -316,14 +307,14 @@ export class ContractDetail implements OnInit {
     }
 
     const confirmed = window.confirm(
-      "Bạn có chắc chắn muốn trả phòng và quyết toán hợp đồng này?",
+      "Xác nhận thông tin bàn giao phòng?",
     );
 
     if (!confirmed) return;
 
     const payload: CheckoutRequest = {
       checkoutDate: date,
-      deductionAmount: deduction,
+      usedRoomOnCheckoutDate,
       notes: notes || null,
     };
 
@@ -340,20 +331,14 @@ export class ContractDetail implements OnInit {
       .subscribe({
         next: (result) => {
           this.settlement.set(result);
-          this.contract.set({
-            ...current,
-            status: "ENDED",
-          });
-          this.checkoutSuccess.set(
-            "Trả phòng và quyết toán hợp đồng thành công.",
-          );
+          this.checkoutSuccess.set("Đã ghi nhận bàn giao phòng.");
         },
         error: (error: HttpErrorResponse) => {
           if (error.status === 400) {
             this.checkoutError.set("Thông tin trả phòng không hợp lệ.");
           } else if (error.status === 409) {
             this.checkoutError.set(
-              "Hợp đồng không đủ điều kiện checkout hoặc số tiền khấu trừ không hợp lệ.",
+              "Hợp đồng không đủ điều kiện bàn giao hoặc đã ghi nhận bàn giao.",
             );
           } else if (error.status === 401 || error.status === 403) {
             this.checkoutError.set(
@@ -382,12 +367,8 @@ export class ContractDetail implements OnInit {
           this.settlement.set(data);
         },
         error: (error: HttpErrorResponse) => {
-          if (error.status === 404) {
-            this.settlementError.set(
-              "Chưa tìm thấy kết quả quyết toán của hợp đồng.",
-            );
-          } else {
-            this.settlementError.set("Không thể tải kết quả quyết toán.");
+          if (error.status !== 404) {
+            this.settlementError.set("Không thể tải thông tin bàn giao.");
           }
         },
       });

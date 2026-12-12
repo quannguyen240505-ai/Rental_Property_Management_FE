@@ -184,18 +184,9 @@
   }
 
   <!-- CHECKOUT / TRẢ PHÒNG -->
-  @if (item.status === "ACTIVE") {
+  @if (item.status === "ACTIVE" && !settlement() && !settlementLoading() && !settlementError()) {
   <div class="contract-actions">
-    <h2>Trả phòng và quyết toán</h2>
-
-    <p>Nhập thông tin trả phòng để hoàn tất hợp đồng thuê.</p>
-
-    @if (depositSummary(); as deposit) {
-    <div class="checkout-summary">
-      <span>Tiền cọc đã áp dụng</span>
-      <strong>{{ deposit.depositApplied | number }} VNĐ</strong>
-    </div>
-    }
+    <h2>Bàn giao phòng</h2>
 
     <div class="checkout-form">
       <div class="form-field">
@@ -210,17 +201,13 @@
       </div>
 
       <div class="form-field">
-        <label for="deduction-amount">Tiền khấu trừ (VNĐ)</label>
-        <input
-          id="deduction-amount"
-          name="deduction"
-          type="text"
-          inputmode="numeric"
-          vndMoney
-          [max]="depositSummary()?.depositApplied ?? 0"
-          [ngModel]="deductionAmount()"
-          (ngModelChange)="deductionAmount.set($event)"
-        />
+        <label for="checkout-day-usage">Có sử dụng phòng trong ngày trả?</label>
+        <select id="checkout-day-usage"
+          (change)="usedRoomOnCheckoutDate.set($any($event.target).value === 'yes')">
+          <option value="" disabled selected>Chọn câu trả lời</option>
+          <option value="yes">Có</option>
+          <option value="no">Không</option>
+        </select>
       </div>
 
       <div class="form-field full-width">
@@ -229,21 +216,13 @@
           id="checkout-notes"
           rows="3"
           maxlength="1000"
-          placeholder="Ví dụ: Khấu trừ chi phí sửa chữa..."
           [value]="checkoutNotes()"
           (input)="checkoutNotes.set($any($event.target).value)"
         ></textarea>
       </div>
     </div>
 
-    @if (depositSummary(); as deposit) {
-    <div class="refund-preview">
-      <span>Tiền hoàn cọc dự kiến</span>
-      <strong>
-        {{ deposit.depositApplied - deductionAmount() | number }} VNĐ
-      </strong>
-    </div>
-    } @if (checkoutError()) {
+    @if (checkoutError()) {
     <p class="activate-error">{{ checkoutError() }}</p>
     }
 
@@ -252,12 +231,9 @@
       class="activate-btn"
       [disabled]="
         checkingOut() ||
-        depositLoading() ||
-        !depositSummary() ||
         !checkoutDate() ||
         checkoutDate() < item.startDate ||
-        deductionAmount() < 0 ||
-        deductionAmount() > (depositSummary()?.depositApplied ?? 0)
+        usedRoomOnCheckoutDate() === null
       "
       (click)="checkoutContract()"
     >
@@ -268,12 +244,15 @@
 
   <!-- KẾT QUẢ QUYẾT TOÁN -->
   @if (settlementLoading()) {
-  <div class="message settlement-message">Đang tải kết quả quyết toán...</div>
+  <div class="message settlement-message">Đang tải thông tin bàn giao...</div>
   } @if (settlementError()) {
   <div class="message error settlement-message">{{ settlementError() }}</div>
   } @if (settlement(); as result) {
   <div class="detail-card settlement-card">
-    <h2>Kết quả quyết toán</h2>
+    <h2>Thông tin bàn giao</h2>
+    @if (result.appliedDeposit === null) {
+    <p>Chờ quyết toán.</p>
+    }
 
     <div class="detail-grid">
       <div class="detail-item">
@@ -286,6 +265,13 @@
         <span>{{ result.contractStatus }}</span>
       </div>
 
+      @if (result.usedRoomOnCheckoutDate !== null) {
+      <div class="detail-item">
+        <label>Sử dụng phòng trong ngày trả</label>
+        <span>{{ result.usedRoomOnCheckoutDate ? "Có" : "Không" }}</span>
+      </div>
+      }
+      @if (result.appliedDeposit !== null) {
       <div class="detail-item">
         <label>Tiền cọc đã áp dụng</label>
         <span>{{ result.appliedDeposit | number }} VNĐ</span>
@@ -297,10 +283,11 @@
       </div>
 
       <div class="detail-item">
-        <label>Tiền hoàn cọc</label>
+        <label>Tiền cọc phải hoàn</label>
         <span>{{ result.refundDue | number }} VNĐ</span>
       </div>
 
+      }
       <div class="detail-item">
         <label>Ghi chú</label>
         <span>{{ result.notes || "Không có" }}</span>

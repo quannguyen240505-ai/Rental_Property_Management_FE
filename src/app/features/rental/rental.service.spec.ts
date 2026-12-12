@@ -138,24 +138,25 @@ describe("RentalService", () => {
     it("should checkout contract", () => {
         const payload = {
             checkoutDate: "2027-12-01",
-            deductionAmount: 500000,
-            notes: "Repair costs",
+            usedRoomOnCheckoutDate: false,
+            notes: "Keys returned",
         };
 
         const settlement: CheckoutSettlement = {
             id: "settlement-1",
             contractId: "contract-1",
-            contractStatus: "ENDED",
+            contractStatus: "ACTIVE",
             checkoutDate: "2027-12-01",
-            appliedDeposit: 7000000,
-            deductionAmount: 500000,
-            refundDue: 6500000,
-            notes: "Repair costs",
+            appliedDeposit: null,
+            deductionAmount: null,
+            refundDue: null,
+            usedRoomOnCheckoutDate: false,
+            notes: "Keys returned",
         };
 
         service.checkoutContract("contract-1", payload)
             .subscribe((data) => {
-                expect(data.refundDue).toBe(6500000);
+                expect(data.refundDue).toBeNull();
             });
 
         const req = httpMock.expectOne(
@@ -170,7 +171,7 @@ describe("RentalService", () => {
 
     it("should get checkout settlement", () => {
         service.getSettlement("contract-1").subscribe((data) => {
-            expect(data.contractStatus).toBe("ENDED");
+            expect(data.contractStatus).toBe("ACTIVE");
         });
 
         const req = httpMock.expectOne(
@@ -182,11 +183,12 @@ describe("RentalService", () => {
         req.flush({
             id: "settlement-1",
             contractId: "contract-1",
-            contractStatus: "ENDED",
+            contractStatus: "ACTIVE",
             checkoutDate: "2027-12-01",
-            appliedDeposit: 7000000,
-            deductionAmount: 500000,
-            refundDue: 6500000,
+            appliedDeposit: null,
+            deductionAmount: null,
+            refundDue: null,
+            usedRoomOnCheckoutDate: false,
             notes: null,
         });
     });

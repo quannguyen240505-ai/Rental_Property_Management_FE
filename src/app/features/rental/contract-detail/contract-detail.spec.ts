@@ -44,11 +44,12 @@ describe("ContractDetail", () => {
   const mockSettlement: CheckoutSettlement = {
     id: "settlement-1",
     contractId: "contract-1",
-    contractStatus: "ENDED",
+    contractStatus: "ACTIVE",
     checkoutDate: "2027-12-01",
-    appliedDeposit: 7000000,
-    deductionAmount: 500000,
-    refundDue: 6500000,
+    appliedDeposit: null,
+    deductionAmount: null,
+    refundDue: null,
+    usedRoomOnCheckoutDate: false,
     notes: null,
   };
 
@@ -160,27 +161,29 @@ describe("ContractDetail", () => {
     });
     component.depositSummary.set(mockDeposit);
     component.checkoutDate.set("2027-12-01");
-    component.deductionAmount.set(500000);
+    component.usedRoomOnCheckoutDate.set(false);
 
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     component.checkoutContract();
 
     expect(rentalService.checkoutContract).toHaveBeenCalledOnce();
-    expect(component.contract()?.status).toBe("ENDED");
-    expect(component.settlement()?.refundDue).toBe(6500000);
+    expect(rentalService.checkoutContract).toHaveBeenCalledWith("contract-1", {
+      checkoutDate: "2027-12-01", usedRoomOnCheckoutDate: false, notes: null,
+    });
+    expect(component.contract()?.status).toBe("ACTIVE");
+    expect(component.settlement()?.refundDue).toBeNull();
 
     confirmSpy.mockRestore();
   });
 
-  it("should reject deduction exceeding applied deposit", () => {
+  it("requires confirmation of checkout-day room use", () => {
     component.contract.set({
       ...mockContract,
       status: "ACTIVE",
     });
     component.depositSummary.set(mockDeposit);
     component.checkoutDate.set("2027-12-01");
-    component.deductionAmount.set(8000000);
 
     component.checkoutContract();
 
@@ -188,7 +191,7 @@ describe("ContractDetail", () => {
     expect(component.checkoutError()).not.toBe("");
   });
 
-  it("should load settlement for ended contract", () => {
+  it("loads an existing checkout handover", () => {
     component.loadSettlement("contract-1");
 
     expect(rentalService.getSettlement).toHaveBeenCalledWith("contract-1");

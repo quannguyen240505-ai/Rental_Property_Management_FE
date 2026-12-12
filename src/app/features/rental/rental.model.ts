@@ -31,7 +31,7 @@ export interface DepositSummary {
 
 export interface CheckoutRequest {
   checkoutDate: string;
-  deductionAmount: number;
+  usedRoomOnCheckoutDate: boolean;
   notes: string | null;
 }
 
@@ -40,8 +40,9 @@ export interface CheckoutSettlement {
   contractId: string;
   contractStatus: string;
   checkoutDate: string;
-  appliedDeposit: number;
-  deductionAmount: number;
-  refundDue: number;
+  appliedDeposit: number | null;
+  deductionAmount: number | null;
+  refundDue: number | null;
+  usedRoomOnCheckoutDate: boolean | null;
   notes: string | null;
 }
