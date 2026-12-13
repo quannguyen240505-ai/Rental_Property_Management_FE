@@ -1,5 +1,5 @@
-import { HttpClient } from '@angular/common/http';
-import { Injectable, inject } from '@angular/core';
+import { HttpClient } from "@angular/common/http";
+import { Injectable, inject } from "@angular/core";
 
 export interface DepositReceipt {
   id: string;
@@ -9,9 +9,39 @@ export interface DepositReceipt {
   propertyId: string;
   roomId: string;
   customerId: string;
+  collectedBy?: string;
   amount: number;
-  paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  paymentMethod: "CASH" | "BANK_TRANSFER";
   status: string;
+}
+export interface CustomerReceipt {
+  receipt: DepositReceipt;
+  customerConfirmed: boolean;
+}
+export interface CashItem {
+  receiptId: string;
+  propertyId: string;
+  holdId: string;
+  staffId: string;
+  amount: number;
+}
+export interface CashHandover {
+  handover: {
+    id: string;
+    propertyId: string;
+    staffId: string;
+    ownerId: string | null;
+    totalAmount: number;
+    status: string;
+    handedOverAt: string;
+    reconciledAt: string | null;
+  };
+  items: CashItem[];
+}
+export interface ReceiptAudit {
+  changedBy: string;
+  reason: string;
+  changedAt: string;
 }
 export interface RentalEligibility {
   receiptId: string;
@@ -29,19 +59,82 @@ export interface RentalEligibility {
 export interface CreateReceipt {
   holdId: string;
   amount: number;
-  paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  paymentMethod: "CASH" | "BANK_TRANSFER";
   evidenceUrl: string | null;
 }
-@Injectable({ providedIn: 'root' })
+export interface ContractDepositTopup {
+  id: string;
+  contractId: string;
+  amount: number;
+  paymentMethod: "CASH" | "BANK_TRANSFER";
+  evidenceUrl: string | null;
+  idempotencyKey: string;
+  status: "REPORTED" | "OWNER_VERIFIED";
+}
+export interface CreateTopup {
+  amount: number;
+  paymentMethod: "CASH" | "BANK_TRANSFER";
+  evidenceUrl: string | null;
+  idempotencyKey: string;
+}
+@Injectable({ providedIn: "root" })
 export class PaymentService {
   private readonly http = inject(HttpClient);
+  myReceipts() {
+    return this.http.get<CustomerReceipt[]>("/api/deposit-receipts/me");
+  }
+  confirmCash(id: string) {
+    return this.http.post<CustomerReceipt>(`/api/deposit-receipts/${encodeURIComponent(id)}/customer-confirm`, {});
+  }
+  availableCash() {
+    return this.http.get<CashItem[]>("/api/cash-handovers/available");
+  }
+  handovers() {
+    return this.http.get<CashHandover[]>("/api/cash-handovers");
+  }
+  createHandover(receiptIds: string[]) {
+    return this.http.post<CashHandover>("/api/cash-handovers", { receiptIds });
+  }
+  reconcileHandover(id: string) {
+    return this.http.post<CashHandover>(`/api/cash-handovers/${encodeURIComponent(id)}/reconcile`, {});
+  }
+  receiptHistory(id: string) {
+    return this.http.get<ReceiptAudit[]>(`/api/deposit-receipts/${encodeURIComponent(id)}/history`);
+  }
+  topups(contractId: string) {
+    return this.http.get<ContractDepositTopup[]>(
+      `/api/payments/contracts/${encodeURIComponent(contractId)}/deposit-topups`,
+    );
+  }
+  collectTopup(contractId: string, request: CreateTopup) {
+    return this.http.post<ContractDepositTopup>(
+      `/api/payments/contracts/${encodeURIComponent(contractId)}/deposit-topups`,
+      request,
+    );
+  }
+  verifyTopup(contractId: string, receiptId: string) {
+    return this.http.post<ContractDepositTopup>(
+      `/api/payments/contracts/${encodeURIComponent(contractId)}/deposit-topups/${encodeURIComponent(receiptId)}/verify`,
+      {},
+    );
+  }
+  byHold(holdId: string) {
+    return this.http.get<DepositReceipt[]>("/api/deposit-receipts", {
+      params: { holdId },
+    });
+  }
   create(body: CreateReceipt) {
-    return this.http.post<DepositReceipt>('/api/deposit-receipts', body);
+    return this.http.post<DepositReceipt>("/api/deposit-receipts", body);
   }
   verify(id: string) {
-    return this.http.post<DepositReceipt>(`/api/deposit-receipts/${encodeURIComponent(id)}/verify`, {});
+    return this.http.post<DepositReceipt>(
+      `/api/deposit-receipts/${encodeURIComponent(id)}/verify`,
+      {},
+    );
   }
   eligibility(id: string) {
-    return this.http.get<RentalEligibility>(`/api/deposit-receipts/${encodeURIComponent(id)}/rental-eligibility`);
+    return this.http.get<RentalEligibility>(
+      `/api/deposit-receipts/${encodeURIComponent(id)}/rental-eligibility`,
+    );
   }
 }

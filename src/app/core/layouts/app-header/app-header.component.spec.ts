@@ -98,6 +98,40 @@ describe("AppHeaderComponent", () => {
     expect(fixture.nativeElement.querySelector(".rp-header__badge")).toBeNull();
   });
 
+  it.each([
+    ["OWNER", ["/owner/billing", "/payments/deposit-receipts", "/viewings/manage"]],
+    ["STAFF", ["/staff/billing", "/payments/deposit-receipts", "/viewings/manage"]],
+    ["TENANT", ["/tenant/invoices", "/viewings/my"]],
+    ["CUSTOMER", ["/payments/receipts/me", "/viewings/my"]],
+  ])("shows only permitted Finance and Viewing links for %s", (candidate, allowed) => {
+    const paths = [
+      "/owner/billing", "/staff/billing", "/tenant/invoices",
+      "/payments/deposit-receipts", "/payments/receipts/me", "/viewings/manage", "/viewings/my",
+    ];
+    role.set(candidate);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const visible = (scope: string) => paths.filter((path) =>
+      root.querySelector(`${scope} a[href="${path}"]`),
+    );
+    expect(visible("nav").sort()).toEqual([...allowed].sort());
+    root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+    fixture.detectChanges();
+    expect(visible("#rp-account-menu").sort()).toEqual(
+      allowed.filter((path) => path !== "/tenant/invoices").sort(),
+    );
+  });
+
+  it("exposes login while hiding private navigation for guests", () => {
+    role.set(null);
+    token.set(null);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('a[href="/login"]')).not.toBeNull();
+    expect(root.querySelector(".rp-header__account-trigger")).toBeNull();
+    expect(root.querySelector('a[href="/notifications"], a[href^="/viewings"], a[href^="/payments"]')).toBeNull();
+  });
+
   it("shows unread badge and caps the displayed count at 99+", () => {
     unreadCount.set(120);
     fixture.detectChanges();
