@@ -1,0 +1,194 @@
+<ng-template #robotIcon>
+  <svg
+    class="robot-icon"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="4" y="7" width="16" height="13" rx="4" />
+    <path d="M12 4.5V7M2 12v3m20-3v3m-12 1.3a2.8 2.8 0 0 0 4 0" />
+    <circle cx="12" cy="3.3" r="1.2" />
+    <circle cx="9" cy="12.5" r="1.15" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="12.5" r="1.15" fill="currentColor" stroke="none" />
+  </svg>
+</ng-template>
+
+@if (isOpen()) {
+  <section
+    class="assistant-panel"
+    role="dialog"
+    aria-labelledby="ai-assistant-title"
+    (keydown.escape)="close()"
+  >
+    <header class="assistant-header">
+      <div class="assistant-identity">
+        <span class="robot-avatar">
+          <ng-container *ngTemplateOutlet="robotIcon"></ng-container>
+        </span>
+        <h2 id="ai-assistant-title">Trợ lý Rental</h2>
+      </div>
+      <button
+        class="header-button"
+        type="button"
+        aria-label="Bắt đầu cuộc trò chuyện mới"
+        (click)="startNewConversation()"
+      >
+        Trò chuyện mới
+      </button>
+      <button
+        class="header-button close-button"
+        type="button"
+        aria-label="Đóng trợ lý Rental"
+        title="Đóng trợ lý"
+        (click)="close()"
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    </header>
+
+    <div
+      class="transcript"
+      #transcript
+      role="region"
+      aria-label="Cuộc trò chuyện"
+      tabindex="0"
+    >
+      @if (!messages().length) {
+        <p class="welcome">
+          Xin chào! Tôi có thể giúp bạn tra cứu cách sử dụng Rental.
+        </p>
+        <p class="suggestion-heading">Câu hỏi gợi ý</p>
+        <ul class="suggestions">
+          @for (question of suggestions; track question) {
+            <li>
+              <button type="button" (click)="sendQuestion(question)">
+                {{ question }}
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      <div class="messages" role="log" aria-label="Tin nhắn">
+        @for (message of messages(); track message) {
+          <article
+            class="message"
+            [class.message--user]="message.author === 'user'"
+          >
+            @if (message.author === "assistant") {
+              <span class="robot-avatar">
+                <ng-container *ngTemplateOutlet="robotIcon"></ng-container>
+              </span>
+            }
+            <div class="message-content">
+              <p class="message-author">
+                {{ message.author === "user" ? "Bạn" : "Trợ lý Rental" }}
+              </p>
+              <p class="message-text">{{ message.text }}</p>
+              @if (message.sources.length) {
+                <details class="references">
+                  <summary>Tài liệu tham khảo ({{ message.sources.length }})</summary>
+                  <ul>
+                    @for (source of message.sources; track source.source) {
+                      <li>
+                        <strong>{{ source.title }}</strong>
+                        <small>{{ source.source }}</small>
+                      </li>
+                    }
+                  </ul>
+                </details>
+              }
+            </div>
+          </article>
+        }
+      </div>
+
+      <div role="status">
+        @if (loading()) {
+          <p class="pending">
+            <span class="spinner" aria-hidden="true"></span>Đang xử lý câu hỏi…
+          </p>
+        }
+      </div>
+
+      @if (failure(); as error) {
+        <div class="failure">
+          <p role="alert">{{ error.message }}</p>
+          @if (error.retryQuestion !== null) {
+            <button type="button" (click)="retry()">Thử lại</button>
+          }
+        </div>
+      }
+    </div>
+
+    <form class="composer" (submit)="onSubmit($event)">
+      <div class="composer-label">
+        <label for="ai-assistant-question">Câu hỏi của bạn</label>
+        <span
+          id="ai-assistant-count"
+          class="character-count"
+          [class.character-count--over]="overLimit()"
+        >
+          {{ questionLength() }} / {{ maxQuestionLength }} ký tự
+        </span>
+      </div>
+      <div class="composer-controls">
+        <textarea
+          #questionInput
+          id="ai-assistant-question"
+          rows="2"
+          autocomplete="off"
+          [value]="draft()"
+          [attr.aria-invalid]="overLimit() ? 'true' : null"
+          [attr.aria-describedby]="
+            overLimit()
+              ? 'ai-assistant-count ai-assistant-limit'
+              : 'ai-assistant-count'
+          "
+          (input)="updateDraft(questionInput.value)"
+          (keydown)="onKeydown($event)"
+          (compositionstart)="beginComposition()"
+          (compositionend)="endComposition(questionInput.value)"
+        ></textarea>
+        <button class="send-button" type="submit" [disabled]="!canSend()">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="m21 3-7 18-3.5-7.5L3 10l18-7ZM10.5 13.5 21 3"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          Gửi
+        </button>
+      </div>
+      @if (overLimit()) {
+        <p id="ai-assistant-limit" class="limit-message" role="status">
+          Hãy rút ngắn câu hỏi.
+        </p>
+      }
+    </form>
+
+    <footer class="assistant-footer">
+      AI có thể trả lời sai. Mỗi câu hỏi được xử lý độc lập. Tránh nhập mật
+      khẩu, token, thông tin cá nhân hoặc dữ liệu thanh toán nhạy cảm.
+    </footer>
+  </section>
+} @else {
+  <button
+    #launcher
+    class="launcher"
+    type="button"
+    aria-label="Mở trợ lý Rental"
+    aria-haspopup="dialog"
+    title="Mở trợ lý Rental"
+    (click)="open()"
+  >
+    <ng-container *ngTemplateOutlet="robotIcon"></ng-container>
+  </button>
+}

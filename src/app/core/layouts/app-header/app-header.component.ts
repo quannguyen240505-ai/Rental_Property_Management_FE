@@ -1,10 +1,14 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
+  afterNextRender,
+  computed,
   inject,
   output,
   signal,
+  viewChild,
 } from "@angular/core";
 import { Router, RouterLink, NavigationEnd } from "@angular/router";
 import { toSignal } from "@angular/core/rxjs-interop";
@@ -13,6 +17,71 @@ import { filter, map } from "rxjs";
 import { AuthService } from "../../auth/auth.service";
 import { roleHome } from "../../auth/role-home";
 import { NotificationService } from "../../../features/notifications/notification.service";
+
+interface NavigationLink {
+  readonly path: string;
+  readonly label: string;
+  readonly exact?: boolean;
+  readonly activeSection?: string;
+}
+
+type GroupId = "management" | "leasing" | "finance";
+type MenuId = GroupId | "navigation" | "account";
+
+interface NavigationGroup {
+  readonly id: GroupId;
+  readonly label: string;
+  readonly links: readonly NavigationLink[];
+}
+
+const STAFF_LEASING: NavigationGroup = {
+  id: "leasing",
+  label: "Cho thuê",
+  links: [{ path: "/viewings/manage", label: "Lịch xem phòng" }],
+};
+const STAFF_FINANCE: NavigationGroup = {
+  id: "finance",
+  label: "Tài chính",
+  links: [{ path: "/pricing", label: "Bảng giá khu trọ" }, { path: "/payments/deposit-receipts", label: "Phiếu thu cọc" }],
+};
+const OWNER_GROUPS: readonly NavigationGroup[] = [
+  {
+    id: "management",
+    label: "Quản lý",
+    links: [
+      { path: "/owner/users", label: "Tài khoản" },
+      { path: "/owner/properties", label: "Khu trọ" },
+      { path: "/owner/rooms", label: "Phòng" },
+    ],
+  },
+  {
+    ...STAFF_LEASING,
+    links: [...STAFF_LEASING.links, { path: "/owner/contracts", label: "Hợp đồng" }],
+  },
+  {
+    ...STAFF_FINANCE,
+    links: [{ path: "/owner/billing", label: "Hóa đơn & điện nước" }, ...STAFF_FINANCE.links],
+  },
+];
+const STAFF_GROUPS = [STAFF_LEASING, STAFF_FINANCE];
+
+const VIEWING_HISTORY_LINK: NavigationLink = {
+  path: "/viewings/my",
+  label: "Lịch xem phòng",
+  activeSection: "/viewings",
+};
+const ROLE_LINKS = new Map<string, readonly NavigationLink[]>([
+  ["OWNER", [{ path: "/owner", label: "Tổng quan", exact: true }]],
+  ["TENANT", [
+    { path: "/tenant", label: "Tổng quan" },
+    VIEWING_HISTORY_LINK,
+  ]],
+  ["CUSTOMER", [
+    { path: "/rooms", label: "Tìm phòng" },
+    { path: "/profile", label: "Hồ sơ" },
+    VIEWING_HISTORY_LINK,
+  ]],
+]);
 
 @Component({
   selector: "app-header",
@@ -26,9 +95,30 @@ export class AppHeaderComponent {
   readonly notifications = inject(NotificationService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly navigation = viewChild.required<ElementRef<HTMLElement>>("navigation");
+  private readonly inlineLinks = viewChild.required<ElementRef<HTMLElement>>("inlineLinks");
+  private readonly menu = signal<{ id: MenuId; pinned: boolean } | null>(null);
 
   readonly logoutRequested = output<void>();
-  readonly menuOpen = signal(false);
+  protected readonly openMenu = computed(() => this.menu()?.id ?? null);
+  readonly menuOpen = computed(() => this.openMenu() === "account");
+  protected readonly navigationOpen = computed(() => this.openMenu() === "navigation");
+  protected readonly compactNavigation = signal(true);
+  protected readonly links = computed(() =>
+    this.auth.token() ? (ROLE_LINKS.get(this.auth.role() ?? "") ?? []) : [],
+  );
+  protected readonly groups = computed(() => {
+    if (!this.auth.token()) return [];
+    switch (this.auth.role()) {
+      case "OWNER":
+        return OWNER_GROUPS;
+      case "STAFF":
+        return STAFF_GROUPS;
+      default:
+        return [];
+    }
+  });
 
   readonly currentUrl = toSignal(
     this.router.events.pipe(
@@ -37,37 +127,73 @@ export class AppHeaderComponent {
     ),
     { initialValue: this.router.url },
   );
+  private readonly currentPath = computed(() => this.currentUrl().split(/[?#]/)[0]);
+
+  constructor() {
+    afterNextRender({
+      read: () => {
+        if (typeof ResizeObserver === "undefined") return;
+
+        const navigation = this.navigation().nativeElement;
+        const inlineLinks = this.inlineLinks().nativeElement;
+        const observer = new ResizeObserver(() => {
+          const needsMenu = inlineLinks.getBoundingClientRect().width >
+            navigation.getBoundingClientRect().width;
+          if (needsMenu === this.compactNavigation()) return;
+
+          this.compactNavigation.set(needsMenu);
+          if (!this.menuOpen()) this.closeMenu();
+        });
+
+        observer.observe(navigation);
+        observer.observe(inlineLinks);
+        this.destroyRef.onDestroy(() => observer.disconnect());
+      },
+    });
+  }
 
   homeUrl(): string {
     return roleHome(this.auth.role());
   }
 
   isActive(path: string): boolean {
-    const current = this.currentUrl().split(/[?#]/)[0];
+    const current = this.currentPath();
     return current === path || current.startsWith(`${path}/`);
   }
 
-  accountLabel(): string {
-    switch (this.auth.role()) {
-      case "OWNER":
-        return "Chủ trọ";
-      case "STAFF":
-        return "Nhân viên";
-      case "TENANT":
-        return "Người thuê";
-      case "CUSTOMER":
-        return "Khách hàng";
-      default:
-        return "Tài khoản";
+  protected isCurrentLink(link: NavigationLink): boolean {
+    return link.exact ? this.currentPath() === link.path : this.isActive(link.path);
+  }
+
+  protected isHighlightedLink(link: NavigationLink): boolean {
+    return link.activeSection ? this.isActive(link.activeSection) : this.isCurrentLink(link);
+  }
+
+  protected isGroupActive(group: NavigationGroup): boolean {
+    return group.links.some((link) => this.isHighlightedLink(link));
+  }
+
+  protected openOnHover(id: MenuId, event: PointerEvent): void {
+    if (event.pointerType === "mouse" && this.openMenu() !== id) {
+      this.menu.set({ id, pinned: false });
     }
   }
 
-  toggleMenu(): void {
-    this.menuOpen.update((open) => !open);
+  protected closeOnPointerLeave(id: MenuId, event: PointerEvent): void {
+    const menu = this.menu();
+    const wrapper = event.currentTarget as HTMLElement;
+    if (event.pointerType === "mouse" && menu?.id === id && !menu.pinned &&
+        !wrapper.contains(wrapper.ownerDocument.activeElement)) {
+      this.closeMenu();
+    }
+  }
+
+  protected toggleMenu(id: MenuId): void {
+    this.menu.update((open) => open?.id === id && open.pinned ? null : { id, pinned: true });
   }
 
   closeMenu(): void {
-    this.menuOpen.set(false);
+    this.menu.set(null);
   }
 
   requestLogout(): void {
@@ -77,13 +203,25 @@ export class AppHeaderComponent {
 
   @HostListener("document:keydown.escape")
   onEscape(): void {
+    const menu = this.openMenu();
+    if (!menu) return;
+
+    const wrapper = this.menuWrapper(menu);
+    if (wrapper?.contains(wrapper.ownerDocument.activeElement)) {
+      wrapper.querySelector<HTMLButtonElement>(":scope > button[aria-controls]")?.focus();
+    }
     this.closeMenu();
   }
 
   @HostListener("document:click", ["$event"])
   onOutsideClick(event: MouseEvent): void {
-    if (!this.host.nativeElement.contains(event.target as Node)) {
+    const menu = this.openMenu();
+    if (menu && !this.menuWrapper(menu)?.contains(event.target as Node)) {
       this.closeMenu();
     }
+  }
+
+  private menuWrapper(id: MenuId): HTMLElement | null {
+    return this.host.nativeElement.querySelector(`[data-header-menu="${id}"]`);
   }
 }
