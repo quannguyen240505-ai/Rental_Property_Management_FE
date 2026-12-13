@@ -27,6 +27,7 @@ export class AuthService {
   private readonly expiresAt = signal<string | null>(
     sessionStorage.getItem("expiresAt"),
   );
+  private readonly sessionVersion = signal(0);
 
   constructor() {
     this.isAuthenticated();
@@ -68,19 +69,28 @@ export class AuthService {
     this.token.set(response.accessToken);
     this.role.set(response.role);
     this.expiresAt.set(response.expiresAt);
+    this.sessionVersion.update((version) => version + 1);
 
     this.scheduleExpiry();
   }
 
+  /** Local identity for state that must be discarded when a login is replaced. */
+  activeSessionId(): number | null {
+    return this.token() && this.expiryTime() > Date.now()
+      ? this.sessionVersion()
+      : null;
+  }
+
+  private expiryTime(): number {
+    return Date.parse(this.expiresAt() ?? "");
+  }
+
   isAuthenticated(): boolean {
     const token = this.token();
-    const expiresAt = this.expiresAt();
-
-    const expiryTime = expiresAt ? Date.parse(expiresAt) : NaN;
+    const expiryTime = this.expiryTime();
 
     if (
       !token ||
-      !expiresAt ||
       !Number.isFinite(expiryTime) ||
       expiryTime <= Date.now()
     ) {
