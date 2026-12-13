@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { DEMO_ROOM_PHOTOS, type DemoRoomPhoto } from './room-demo-photos';
 
 interface PublicRoom {
   id: string; propertyId: string; code: string; title: string;
@@ -57,7 +58,7 @@ interface PublicRoom {
         <button class="outline" type="button" (click)="resetFilters()">Đặt lại</button>
       </section>
       <section id="room-list" class="listing">
-        <div class="section-head"><div><span class="eyebrow green">KHÁM PHÁ</span><h2>Phòng trọ đang cho thuê</h2><p>{{ filtered().length }} phòng phù hợp</p></div>
+        <div class="section-head"><div><span class="eyebrow green">KHÁM PHÁ</span><h2>Phòng trọ đang cho thuê</h2><p>{{ filtered().length }} phòng phù hợp</p><p class="demo-gallery-note">Hình ảnh trong bản demo chỉ mang tính minh họa.</p></div>
           <label>Sắp xếp<select [value]="sort()" (change)="sort.set($any($event.target).value)"><option value="default">Mặc định</option><option value="asc">Giá thấp đến cao</option><option value="desc">Giá cao đến thấp</option></select></label>
         </div>
         @if (loading()) { <div class="message" role="status">Đang tải danh sách phòng...</div> }
@@ -68,8 +69,14 @@ interface PublicRoom {
               <article class="room">
                 <div class="cover">
                   <span class="available">Đang cho thuê</span>
+                  @if (roomPhotos(room)[0]; as photo) {
+                    <img class="room-cover-photo" [src]="photo.src" [alt]="'Ảnh minh họa AI – ' + room.code" loading="lazy" decoding="async" (error)="markPhotoFailed(photo.src)">
+
+                    <span class="room-code photo-code">{{ room.code }}</span>
+                  } @else {
                   <svg viewBox="0 0 96 76" fill="none" aria-hidden="true"><path d="M8 67H88M14 33L48 8L82 33M23 28V67H73V28M42 67V46H54V67" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="30" y="36" width="9" height="9" rx="1" fill="currentColor"/><rect x="57" y="36" width="9" height="9" rx="1" fill="currentColor"/></svg>
-                  <span class="room-code">{{ room.code }}</span>
+                    <span class="room-code">{{ room.code }}</span>
+                  }
                 </div>
                 <div class="room-body">
                   <p class="property">{{ room.propertyName }}</p>
@@ -101,6 +108,30 @@ interface PublicRoom {
               <div><p class="property">{{ room.propertyName }}</p><h3>{{ room.title || room.code }}</h3></div>
               <span class="room-availability">Còn trống</span>
             </div>
+            @let photos = roomPhotos(room);
+            @if (photos.length) {
+              @let active = activeRoomPhoto(room);
+              @if (active) {
+                <section class="room-gallery" aria-label="Ảnh minh họa phòng">
+                  <figure class="gallery-figure">
+                    <img class="gallery-main" [src]="active.src" [alt]="active.label + ' – ảnh minh họa AI'" (error)="markPhotoFailed(active.src)">
+                    <figcaption>{{ active.label }} · {{ photos.indexOf(active) + 1 }}/{{ photos.length }}</figcaption>
+                    @if (photos.length > 1) {
+                      <button class="gallery-arrow previous" type="button" aria-label="Ảnh trước" (click)="movePhoto(room, -1)">‹</button>
+                      <button class="gallery-arrow next" type="button" aria-label="Ảnh tiếp theo" (click)="movePhoto(room, 1)">›</button>
+                    }
+                  </figure>
+                  <div class="gallery-thumbs">
+                    @for (photo of photos; track photo.src; let i = $index) {
+                      <button type="button" class="gallery-thumb" [class.active]="photo.src === active.src" [attr.aria-pressed]="photo.src === active.src" [attr.aria-label]="'Xem ảnh ' + (i + 1) + ': ' + photo.label" (click)="photoIndex.set(i)">
+                        <img [src]="photo.src" alt="" loading="lazy" (error)="markPhotoFailed(photo.src)">
+                      </button>
+                    }
+                  </div>
+                  <p class="detail-note">Ảnh minh họa AI dùng cho dữ liệu demo, không phải ảnh chụp thực tế của phòng.</p>
+                </section>
+              }
+            }
             <div class="detail-hero"><p class="price">{{ money(room.monthlyRent) }} <small>/ tháng</small></p><p>Mã phòng: <strong>{{ room.code }}</strong></p></div>
             <dl class="detail-facts">
               <div><dt>Diện tích</dt><dd>{{ room.areaM2 == null ? 'Chưa cập nhật' : room.areaM2 + ' m²' }}</dd></div>
@@ -129,6 +160,8 @@ interface PublicRoom {
   `,
   styles: [`
     :host{display:block;color:#15352e;font-family:inherit;background:#f4f9f7;min-height:100vh}*{box-sizing:border-box}a{text-decoration:none;color:inherit}button,input,select{font:inherit}button,a.primary,a.outline{cursor:pointer}.shell{max-width:1240px;margin:auto;padding:0 24px}.topbar{background:#fff;border-bottom:1px solid #dbeae4}.top-inner{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:20px}.brand{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:800;color:#075b4c}.brand small{display:block;font-size:10px;letter-spacing:1.5px;font-weight:600;color:#638078}.brand-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#e0f6ec;font-size:31px}.topbar nav{display:flex;align-items:center;gap:24px;font-size:14px;font-weight:600}.primary,.outline{display:inline-flex;align-items:center;justify-content:center;border-radius:9px;padding:12px 18px;font-weight:700;font-size:14px;border:1px solid transparent;text-align:center}.primary{background:#087e68;color:white}.primary:hover{background:#066452}.outline{background:#fff;color:#087e68;border-color:#b9d9cc}.hero{margin:28px 0 0;min-height:300px;padding:42px 48px;border-radius:22px;background:linear-gradient(115deg,#06483e,#0a7966 62%,#28ae91);color:white;display:flex;align-items:center;justify-content:space-between;gap:24px}.hero-copy{max-width:650px}.eyebrow{font-size:12px;font-weight:800;letter-spacing:2px;color:#b9f8e4}.hero h1{font-size:clamp(32px,4vw,52px);line-height:1.1;letter-spacing:-1.5px;margin:14px 0}.hero p{max-width:490px;line-height:1.7;color:#e2f9f2}.hero-link{display:inline-block;margin-top:10px;color:#fff;font-weight:700;border-bottom:1px solid #9debd3;padding-bottom:5px}.hero-art{width:32%;min-width:180px}.hero-art svg{display:block;width:100%}.filters{position:relative;margin: -18px 24px 0;padding:20px;background:#fff;border:1px solid #e1ece6;box-shadow:0 12px 30px #0b4b3810;border-radius:14px;display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end}label{display:grid;gap:7px;font-size:12px;font-weight:700;color:#42665b}input,select{width:100%;min-width:0;padding:12px;border:1px solid #d5e5dd;border-radius:8px;background:#fff;color:#214338;min-height:44px}.listing{margin:45px 0}.section-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:22px}.section-head label{min-width:180px}.green{color:#087e68}.section-head h2,.bottom h2{font-size:clamp(22px,3vw,30px);margin:8px 0}.section-head p,.bottom p{margin:0;color:#678178;font-size:14px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}.room{background:white;border:1px solid #dceae2;border-radius:16px;overflow:hidden;box-shadow:0 4px 16px #123a2710;display:flex;flex-direction:column}.cover{position:relative;background:linear-gradient(130deg,#e2f4ed,#c5eadd);height:148px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;color:#429481}.cover svg{width:74px;height:58px}.room-code{font-size:12px;font-weight:700;overflow-wrap:anywhere;text-align:center}.available{position:absolute;top:12px;left:12px;color:#17614e;background:white;border-radius:20px;padding:5px 10px;font-size:11px;font-weight:700}.room-body{padding:18px;display:flex;flex:1;flex-direction:column;gap:10px}.property{color:#628078;font-size:13px;overflow-wrap:anywhere}.room-body p,.room-body h3{margin:0}.room-body h3{font-size:18px;line-height:1.4;overflow-wrap:anywhere}.price{font-size:22px;font-weight:800;color:#087e68}.price small{font-size:12px;font-weight:400;color:#678178}.facts{display:flex;flex-wrap:wrap;gap:8px}.facts span{background:#edf6f2;color:#47685e;border-radius:5px;padding:5px 8px;font-size:12px}.description{color:#64766f;font-size:14px;line-height:1.5;flex:1;overflow-wrap:anywhere}.detail{width:100%}.details{border-top:1px solid #e4eee9;padding-top:12px;display:grid;gap:8px;font-size:13px}.message{grid-column:1/-1;padding:36px;text-align:center;background:#fff;border:1px dashed #b9d9cc;border-radius:12px}.bottom{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px;background:#e1f4eb;border-radius:14px;margin-bottom:32px}footer{padding:24px;text-align:center;color:#688078;border-top:1px solid #dbeae4;font-size:13px}@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:1fr 1fr;margin:12px 0}.search{grid-column:1/-1}.hero{padding:30px}.topbar nav{gap:12px}.hero-art{display:none}}@media(max-width:560px){.shell{padding:0 14px}.top-inner{flex-wrap:wrap;padding-top:12px;padding-bottom:12px}.brand{font-size:17px}.topbar nav{width:100%;justify-content:space-between}.hero{padding:26px 20px}.hero h1{font-size:32px}.grid{grid-template-columns:1fr}.section-head,.bottom{align-items:stretch;flex-direction:column}.filters{padding:12px}.filters .outline{grid-column:1/-1}}
+    .cover{height:216px;overflow:hidden}.room-cover-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.cover .available{z-index:1}.photo-code{position:absolute;z-index:1;bottom:10px;background:#14352ed9;color:#fff;border-radius:6px;padding:5px 8px;font-size:11px}.photo-code{right:10px;max-width:45%}
+    .room-gallery{display:grid;gap:9px;min-width:0}.gallery-figure{position:relative;margin:0;overflow:hidden;border-radius:12px;background:#eaf7f0}.gallery-main{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}.gallery-figure figcaption{position:absolute;bottom:0;left:0;right:0;padding:10px 14px;background:#15352edb;color:#fff;font-size:12px}.gallery-arrow{position:absolute;top:45%;border:1px solid #dceae2;border-radius:50%;width:40px;height:40px;background:#fff;color:#075b4c;font-size:25px;display:grid;place-items:center;line-height:1;box-shadow:0 2px 8px #0002}.gallery-arrow.previous{left:10px}.gallery-arrow.next{right:10px}.gallery-thumbs{display:flex;gap:8px;overflow-x:auto;padding:3px}.gallery-thumb{flex:0 0 84px;overflow:hidden;border-radius:8px;border:2px solid transparent;background:#eaf7f0;padding:0}.gallery-thumb.active{border-color:#087e68}.gallery-thumb img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}.gallery-thumb:focus-visible,.gallery-arrow:focus-visible{outline:3px solid #087e68;outline-offset:2px}.room-gallery .detail-note{margin:0}@media(max-width:560px){.cover{height:200px}.gallery-thumb{flex-basis:65px}}
     .room .description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-height:4.5em;flex:0 0 auto}
     .room-dialog{width:min(680px,calc(100vw - 32px));max-height:88vh;margin:auto;padding:0;border:1px solid #dceae2;border-radius:18px;background:#fff;color:#15352e;box-shadow:0 24px 80px #102f2850;overflow:auto}
     .room-dialog::backdrop{background:#092b26a0}
@@ -154,6 +187,26 @@ export class PublicRoomsComponent {
   readonly area = signal('all');
   readonly sort = signal('default');
   readonly expanded = signal<string | null>(null);
+  readonly photoIndex = signal(0);
+  private readonly failedPhotos = signal<ReadonlySet<string>>(new Set());
+  roomPhotos(room: PublicRoom): readonly DemoRoomPhoto[] {
+    const entry = DEMO_ROOM_PHOTOS[room.id.toLowerCase()];
+    if (!entry || entry.propertyId !== room.propertyId.toLowerCase()) return [];
+    return entry.photos.filter(photo => !this.failedPhotos().has(photo.src));
+  }
+  activeRoomPhoto(room: PublicRoom): DemoRoomPhoto | undefined {
+    const photos = this.roomPhotos(room);
+    return photos[this.photoIndex()] ?? photos[0];
+  }
+  movePhoto(room: PublicRoom, delta: number): void {
+    const photos = this.roomPhotos(room);
+    if (!photos.length) return;
+    const current = Math.max(0, photos.findIndex(photo => photo.src === this.activeRoomPhoto(room)?.src));
+    this.photoIndex.set((current + delta + photos.length) % photos.length);
+  }
+  markPhotoFailed(src: string): void {
+    this.failedPhotos.update(current => new Set([...current, src]));
+  }
   readonly selectedRoom = computed(() => this.rooms().find(room => room.id === this.expanded()) ?? null);
   readonly filtered = computed(() => {
     const key = this.normalize(this.keyword());
@@ -176,10 +229,11 @@ export class PublicRoomsComponent {
   resetFilters(): void { this.keyword.set(''); this.budget.set('all'); this.area.set('all'); this.sort.set('default'); }
   openDetails(id: string, dialog: HTMLDialogElement): void {
     if (!this.rooms().some(room => room.id === id)) return;
+    this.photoIndex.set(0);
     this.expanded.set(id);
     if (!dialog.open) dialog.showModal();
   }
-  closeDetails(): void { this.expanded.set(null); }
+  closeDetails(): void { this.expanded.set(null); this.photoIndex.set(0); }
   money(value: number): string { return new Intl.NumberFormat('vi-VN', {style:'currency',currency:'VND'}).format(value); }
   private normalize(value: string): string { return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim(); }
 }
