@@ -73,19 +73,24 @@
         <div class="property-grid">
           @for (item of pageItems(); track item.id) {
             <article class="property-card">
-              <div class="property-card-top">
-                <span class="property-card-mark" aria-hidden="true">⌂</span>
-                <span class="property-card-tag">Khu trọ</span>
-              </div>
+              <button type="button" class="catalog-cover" (click)="openDetail(item)" [attr.aria-label]="'Xem '+item.name">
+                @if (cover(item); as photo) { <img [src]="photo.src" [alt]="photo.label" loading="lazy" (error)="failCover(photo.src)">
+                  @if (photo.demo) { <span class="demo-label">Ảnh minh họa</span> }
+                } @else { <span>⌂ · Chưa có ảnh</span> }
+              </button>
               <h3>{{ item.name }}</h3>
               <p class="property-card-address">{{ item.address }}</p>
               <p class="property-card-desc">{{ item.description || 'Chưa có mô tả' }}</p>
+              @if(item.roomCount != null){<div class="catalog-metrics"><span>{{item.roomCount}} phòng</span><span>{{item.availableCount}} còn trống</span><span>{{item.publicCount}} công khai</span></div>}
+              @if(item.assignedStaffIds != null){<div class="staff-summary"><strong>Nhân viên phụ trách</strong><div class="staff-chips">@for(id of item.assignedStaffIds;track id){<span>{{staffName(id)}}</span>}@empty{<span>Chưa phân công</span>}</div></div>}
               <div class="property-card-bottom">
                 <div class="property-contact">
                   <small>Liên hệ</small>
                   <strong>{{ item.contactPhone || 'Chưa cập nhật' }}</strong>
                 </div>
                 <ui-button variant="secondary" size="sm" (pressed)="openDetail(item)">Xem chi tiết</ui-button>
+              </div>
+              <div class="catalog-actions"><button type="button" (click)="openEdit(item)">Sửa khu trọ</button><a routerLink="/owner/rooms" [queryParams]="{propertyId:item.id}">Quản lý phòng</a>
               </div>
             </article>
           }
@@ -111,13 +116,13 @@
       class="property-dialog"
       role="dialog"
       aria-modal="true"
-      [attr.aria-labelledby]="panel() === 'create' ? 'property-create-title' : 'property-detail-title'"
+      [attr.aria-labelledby]="panel() !== 'detail' ? 'property-create-title' : 'property-detail-title'"
     >
       <div class="property-dialog-header">
         <div>
           <p class="property-eyebrow property-eyebrow--dark">PROPERTY SERVICE</p>
-          @if (panel() === 'create') {
-            <h2 id="property-create-title">Thêm khu trọ</h2>
+          @if (panel() !== 'detail') {
+            <h2 id="property-create-title">{{panel()==='edit'?'Sửa khu trọ':'Thêm khu trọ'}}</h2>
           } @else {
             <h2 id="property-detail-title">Chi tiết khu trọ</h2>
           }
@@ -125,7 +130,7 @@
         <button class="property-close" type="button" aria-label="Đóng cửa sổ" [disabled]="saving()" (click)="closePanel()">×</button>
       </div>
 
-      @if (panel() === 'create') {
+      @if (panel() !== 'detail') {
         <form (ngSubmit)="submitCreate()" class="property-form">
           <label for="property-name">Tên khu trọ <span>*</span></label>
           <input id="property-name" name="name" [(ngModel)]="form.name" required maxlength="150" placeholder="Ví dụ: Khu trọ An Phú" />
@@ -139,10 +144,11 @@
           <label for="property-description">Mô tả</label>
           <textarea id="property-description" name="description" [(ngModel)]="form.description" rows="4" placeholder="Thông tin thêm về khu trọ"></textarea>
 
+          <app-gallery-editor [property]="true" [existing]="!!selected()?.coverPhoto" [disabled]="saving()" (photosChange)="photoDraft.set($event)" (busyChange)="photoBusy.set($event)" />
           @if (formError()) { <p class="property-message property-message--error" role="alert">{{ formError() }}</p> }
           <div class="property-dialog-actions">
             <ui-button variant="secondary" [disabled]="saving()" (pressed)="closePanel()">Hủy</ui-button>
-            <ui-button type="submit" [loading]="saving()">Tạo khu trọ</ui-button>
+            <ui-button type="submit" [loading]="saving()" [disabled]="photoBusy()">{{panel()==='edit'?'Lưu thay đổi':'Tạo khu trọ'}}</ui-button>
           </div>
         </form>
       } @else {
@@ -150,6 +156,7 @@
         @if (detailError()) { <p class="property-message property-message--error" role="alert">{{ detailError() }}</p> }
         @if (!detailLoading() && !detailError()) {
           @if (selected(); as item) {
+            <app-gallery-view [photos]="detailPhotos()" />
             <dl class="property-details">
               <div><dt>Tên khu trọ</dt><dd>{{ item.name }}</dd></div>
               <div><dt>Địa chỉ</dt><dd>{{ item.address }}</dd></div>
@@ -158,6 +165,15 @@
               <div><dt>Ngày tạo</dt><dd>{{ item.createdAt | date:'dd/MM/yyyy HH:mm' }}</dd></div>
               <div><dt>Cập nhật</dt><dd>{{ item.updatedAt | date:'dd/MM/yyyy HH:mm' }}</dd></div>
             </dl>
+            @if(item.assignedStaffIds != null){
+              <section class="staff-panel"><h3>Nhân viên phụ trách</h3>
+                @if(staffError()){<p role="alert">{{staffError()}}</p>}
+                @for(id of item.assignedStaffIds;track id){<div class="staff-row"><span>{{staffName(id)}}</span><button type="button" [disabled]="staffBusy()" (click)="changeStaff(item,id,true)">Bỏ phân công</button></div>}@empty{<p>Chưa có nhân viên được phân công.</p>}
+                <label for="staff-choice">Phân công nhân viên đang hoạt động</label>
+                <div class="staff-row"><select id="staff-choice" [value]="staffChoice()" [disabled]="staffBusy() || staffLoading()" (change)="staffChoice.set($any($event.target).value)"><option value="">Chọn nhân viên</option>@for(user of activeStaff();track user.id){@if(!item.assignedStaffIds.includes(user.id)){<option [value]="user.id">{{user.fullName || user.username}} ({{user.username}})</option>}}</select><button type="button" [disabled]="!staffChoice() || staffBusy() || staffLoading()" (click)="changeStaff(item,staffChoice(),false)">Phân công</button></div>
+                <button type="button" [disabled]="staffLoading() || staffBusy()" (click)="loadStaffDirectory()">Làm mới nhân viên</button>
+              </section>
+            }
           }
         }
         <div class="property-dialog-actions">

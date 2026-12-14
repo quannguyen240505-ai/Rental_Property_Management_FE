@@ -5,18 +5,22 @@ import {
   HostListener,
   afterNextRender,
   computed,
+  effect,
   inject,
   output,
   signal,
   viewChild,
 } from "@angular/core";
 import { Router, RouterLink, NavigationEnd } from "@angular/router";
-import { toSignal } from "@angular/core/rxjs-interop";
-import { filter, map } from "rxjs";
+import { DatePipe } from "@angular/common";
+import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
+import { filter, finalize, map } from "rxjs";
 
 import { AuthService } from "../../auth/auth.service";
 import { roleHome } from "../../auth/role-home";
 import { NotificationService } from "../../../features/notifications/notification.service";
+import { UserNotification } from "../../../features/notifications/notification.model";
+import { notificationTarget } from "../../../features/notifications/notification-target";
 
 interface NavigationLink {
   readonly path: string;
@@ -26,7 +30,7 @@ interface NavigationLink {
 }
 
 type GroupId = "management" | "leasing" | "finance";
-type MenuId = GroupId | "navigation" | "account";
+type MenuId = GroupId | "navigation" | "account" | "notifications";
 
 interface NavigationGroup {
   readonly id: GroupId;
@@ -86,7 +90,7 @@ const ROLE_LINKS = new Map<string, readonly NavigationLink[]>([
 @Component({
   selector: "app-header",
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, DatePipe],
   templateUrl: "./app-header.component.html",
   styleUrl: "./app-header.component.css",
 })
@@ -101,6 +105,10 @@ export class AppHeaderComponent {
   private readonly menu = signal<{ id: MenuId; pinned: boolean } | null>(null);
 
   readonly logoutRequested = output<void>();
+  protected readonly recentNotices = computed(() => this.notifications.items().slice(0, 6));
+  protected readonly noticeLoading = signal(false);
+  protected readonly noticeError = signal("");
+  protected readonly noticeBusy = signal<string | null>(null);
   protected readonly openMenu = computed(() => this.menu()?.id ?? null);
   readonly menuOpen = computed(() => this.openMenu() === "account");
   protected readonly navigationOpen = computed(() => this.openMenu() === "navigation");
@@ -130,6 +138,10 @@ export class AppHeaderComponent {
   private readonly currentPath = computed(() => this.currentUrl().split(/[?#]/)[0]);
 
   constructor() {
+    // Prevent one account seeing a menu left open by the preceding account.
+    effect(() => { this.auth.activeSessionId(); this.closeMenu(); });
+    this.router.events.pipe(filter(event => event instanceof NavigationEnd), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => { if (this.openMenu() === "notifications") this.closeMenu(); });
     afterNextRender({
       read: () => {
         if (typeof ResizeObserver === "undefined") return;
@@ -192,8 +204,51 @@ export class AppHeaderComponent {
     this.menu.update((open) => open?.id === id && open.pinned ? null : { id, pinned: true });
   }
 
+  protected toggleNotifications(): void {
+    this.toggleMenu("notifications");
+    if (this.openMenu() === "notifications") this.refreshNotices();
+  }
+
+  protected markAllNoticesRead(): void {
+    if (this.noticeLoading() || this.noticeBusy() || this.notifications.markingAll() || !this.notifications.unreadCount()) return;
+    const session = this.auth.activeSessionId();
+    this.noticeError.set("");
+    this.notifications.markAllAsRead().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({error: () => {
+      if (session === this.auth.activeSessionId()) this.noticeError.set("Không thể đánh dấu tất cả đã đọc. Vui lòng thử lại.");
+    }});
+  }
+
+  protected refreshNotices(): void {
+    if (this.noticeLoading() || this.noticeBusy() || this.notifications.markingAll()) return;
+    const session = this.auth.activeSessionId();
+    this.noticeError.set(""); this.noticeLoading.set(true);
+    this.notifications.getMine().pipe(takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.noticeLoading.set(false)))
+      .subscribe({error: () => {
+        if (session === this.auth.activeSessionId()) this.noticeError.set("Không tải được thông báo. Vui lòng thử lại.");
+      }});
+  }
+
+  protected openNotice(item: UserNotification): void {
+    if (this.noticeBusy() || this.notifications.markingAll()) return;
+    const session = this.auth.activeSessionId();
+    const target = notificationTarget(item, this.auth.role()) ?? "/notifications";
+    const navigate = () => {
+      if (session === null || session !== this.auth.activeSessionId()) return;
+      this.closeMenu(); void this.router.navigateByUrl(target);
+    };
+    if (item.read) { navigate(); return; }
+    this.noticeBusy.set(item.id); this.noticeError.set("");
+    this.notifications.markAsRead(item.id).pipe(takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.noticeBusy.set(null)))
+      .subscribe({next: navigate, error: () => {
+        if (session === this.auth.activeSessionId()) this.noticeError.set("Không thể đánh dấu đã đọc. Vui lòng thử lại.");
+      }});
+  }
+
   closeMenu(): void {
     this.menu.set(null);
+    this.noticeError.set("");
   }
 
   requestLogout(): void {

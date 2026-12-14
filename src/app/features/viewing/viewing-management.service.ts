@@ -9,6 +9,9 @@ export class ViewingManagementService {
   private readonly http = inject(HttpClient);
   private readonly url = '/api/viewings';
   list() { return this.http.get<Viewing[]>(`${this.url}/manage`); }
+  cancel(id: string) {
+    return this.http.post<Viewing>(`${this.url}/${encodeURIComponent(id)}/manager-cancel`, {});
+  }
   claim(id: string) {
     return this.http.post<Viewing>(`${this.url}/${encodeURIComponent(id)}/claim`, {});
   }

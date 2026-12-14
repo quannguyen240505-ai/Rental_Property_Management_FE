@@ -6,6 +6,8 @@ export interface UserNotification {
   title: string;
   message: string;
   category: NotificationCategory;
+  eventType?: string | null;
+  entityId?: string | null;
   read: boolean;
   createdAt: string;
   readAt: string | null;

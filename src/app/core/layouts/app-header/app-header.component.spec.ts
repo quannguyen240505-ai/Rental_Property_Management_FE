@@ -2,6 +2,8 @@ import { Component, signal, WritableSignal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { vi } from "vitest";
+import { of } from "rxjs";
+import { UserNotification } from "../../../features/notifications/notification.model";
 
 import { AuthService } from "../../auth/auth.service";
 import { NotificationService } from "../../../features/notifications/notification.service";
@@ -15,6 +17,11 @@ describe("AppHeaderComponent", () => {
   let root: HTMLElement;
   let notifyResize: () => void;
   let unreadCount: WritableSignal<number>;
+  const notices = signal<UserNotification[]>([]);
+  const getMine = vi.fn(() => of(notices()));
+  const markAsRead = vi.fn();
+  const markingAll = signal(false);
+  const markAllAsRead = vi.fn(() => of(notices()));
   const token = signal<string | null>("test-token");
   const role = signal<string | null>("TENANT");
 
@@ -26,7 +33,7 @@ describe("AppHeaderComponent", () => {
       observe() {}
       disconnect() {}
     });
-    unreadCount = signal(0);
+    unreadCount = signal(0); notices.set([]); getMine.mockClear(); markAsRead.mockReset(); markingAll.set(false); markAllAsRead.mockClear();
     token.set("test-token");
     role.set("TENANT");
     await TestBed.configureTestingModule({
@@ -38,9 +45,9 @@ describe("AppHeaderComponent", () => {
         ]),
         {
           provide: AuthService,
-          useValue: { token, role },
+          useValue: { token, role, activeSessionId: () => token() ? 1 : null },
         },
-        { provide: NotificationService, useValue: { unreadCount } },
+        { provide: NotificationService, useValue: { unreadCount, items:notices, getMine, markAsRead, markingAll, markAllAsRead } },
       ],
     }).compileComponents();
 
@@ -80,7 +87,7 @@ describe("AppHeaderComponent", () => {
     expect(fixture.componentInstance.homeUrl()).toBe("/rooms");
     expect(root.querySelector('.rp-header__desktop-link[href="/rooms"]')?.textContent?.trim()).toBe("Tìm phòng");
     expect(root.querySelector('.rp-header__desktop-link[href="/profile"]')?.textContent?.trim()).toBe("Hồ sơ");
-    expect(find("/notifications")).not.toBeNull();
+    expect(root.querySelector("button.rp-header__bell")).not.toBeNull();
     expect(find("/owner")).toBeNull();
     expect(find("/tenant")).toBeNull();
     expect(find("/payments/deposit-receipts")).toBeNull();
@@ -104,7 +111,7 @@ describe("AppHeaderComponent", () => {
     fixture.detectChanges();
     expect(paths(".rp-header__brand")).toEqual([home]);
     expect(root.querySelector('.rp-header__desktop-link[href="/rooms"]')).toBeNull();
-    expect(root.querySelector('a[href="/notifications"]')).not.toBeNull();
+    expect(root.querySelector("button.rp-header__bell")).not.toBeNull();
   });
 
   it("shows viewing history navigation only for CUSTOMER and TENANT", () => {
@@ -248,6 +255,39 @@ describe("AppHeaderComponent", () => {
     const bell: HTMLAnchorElement | null =
       fixture.nativeElement.querySelector(".rp-header__bell");
     expect(bell?.getAttribute("aria-label")).toContain("120 chưa đọc");
+  });
+
+  it("offers mark all in the dropdown only while unread notifications exist", () => {
+    unreadCount.set(2);
+    root.querySelector<HTMLButtonElement>(".rp-header__bell")!.click(); fixture.detectChanges();
+    const all = root.querySelector<HTMLButtonElement>(".rp-notice-read-all")!;
+    expect(all.disabled).toBe(false);
+    all.click(); fixture.detectChanges(); expect(markAllAsRead).toHaveBeenCalledOnce();
+    markingAll.set(true); fixture.detectChanges(); expect(all.disabled).toBe(true);
+    markingAll.set(false); unreadCount.set(0); fixture.detectChanges(); expect(all.disabled).toBe(true);
+  });
+  it("opens recent notifications, refreshes, and closes with Escape", () => {
+    notices.set([{id:"n1",title:"Lịch xem mới",message:"A101",category:"PROPERTY",read:false,createdAt:"2026-12-14T00:00:00Z",readAt:null}]);
+    const bell=root.querySelector<HTMLButtonElement>(".rp-header__bell")!;
+    bell.click();fixture.detectChanges();
+    expect(getMine).toHaveBeenCalledOnce();
+    expect(root.querySelector("#rp-notification-menu")?.textContent).toContain("Lịch xem mới");
+    expect(root.querySelector('#rp-notification-menu a[href="/notifications"]')).not.toBeNull();
+    const row=root.querySelector<HTMLButtonElement>(".rp-notice-item")!;
+    row.focus();row.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));fixture.detectChanges();
+    expect(root.querySelector("#rp-notification-menu")).toBeNull();expect(document.activeElement).toBe(bell);
+  });
+
+  it("opens exact authorized viewing only after marking it read", async () => {
+    role.set("STAFF");
+    const item:UserNotification={id:"n1",title:"Lịch xem",message:"A101",category:"PROPERTY",read:false,createdAt:"2026-12-14T00:00:00Z",readAt:null,eventType:"VIEWING_REQUESTED",entityId:"2588a34c-49b3-4dd6-9058-94aff24d0edc"};
+    notices.set([item]);markAsRead.mockReturnValue(of({...item,read:true}));
+    const navigate=vi.spyOn(TestBed.inject(Router),"navigateByUrl").mockResolvedValue(true);
+    root.querySelector<HTMLButtonElement>(".rp-header__bell")!.click();fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>(".rp-notice-item")!.click();fixture.detectChanges();
+    expect(markAsRead).toHaveBeenCalledWith("n1");
+    expect(navigate).toHaveBeenCalledWith(`/viewings/manage?viewingId=${item.entityId}`);
+    expect(root.querySelector("#rp-notification-menu")).toBeNull();
   });
 
   it("opens the account menu and emits logout request", () => {

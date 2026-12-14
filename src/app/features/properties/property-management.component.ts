@@ -11,6 +11,12 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
+import { RouterLink } from "@angular/router";
+import { GalleryEditorComponent } from "../gallery/gallery-editor.component";
+import { GalleryViewComponent } from "../gallery/gallery-view.component";
+import { GalleryPhoto, DisplayPhoto, displayPhoto, demoPropertyCover } from "../gallery/gallery-photo";
+import { UserManagementService } from "../users/user-management/user-management.service";
+import { UserAccount } from "../users/user-management/user-management.model";
 import { finalize } from "rxjs";
 import {
   UiButtonComponent,
@@ -26,7 +32,7 @@ import {
 import { PropertyService } from "./property.service";
 import { CreatePropertyRequest, PropertyItem } from "./property.model";
 
-type Panel = "create" | "detail" | null;
+type Panel = "create" | "edit" | "detail" | null;
 type PropertyForm = { name: string; address: string; description: string; contactPhone: string };
 const emptyForm = (): PropertyForm => ({
   name: "",
@@ -40,7 +46,7 @@ const emptyForm = (): PropertyForm => ({
   standalone: true,
   imports: [
     DatePipe,
-    FormsModule,
+    FormsModule, RouterLink, GalleryEditorComponent, GalleryViewComponent,
     UiButtonComponent,
     UiCardComponent,
     UiPaginationComponent,
@@ -53,6 +59,49 @@ const emptyForm = (): PropertyForm => ({
 export class PropertyManagementComponent implements OnInit {
   private readonly propertyApi = inject(PropertyService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly userApi = inject(UserManagementService);
+  readonly staffDirectory = signal<UserAccount[]>([]);
+  readonly staffError = signal("");
+  readonly staffLoading = signal(false);
+  readonly staffBusy = signal(false);
+  readonly staffChoice = signal("");
+  readonly photoDraft = signal<GalleryPhoto[] | null>(null);
+  readonly photoBusy = signal(false);
+  readonly failedCovers = signal<ReadonlySet<string>>(new Set());
+  readonly detailPhotos = computed<DisplayPhoto[]>(() => {
+    const item=this.selected(); const photo=item?this.cover(item):undefined;
+    return photo?[photo]:[];
+  });
+  readonly activeStaff = computed(() => this.staffDirectory().filter(u => u.role === "STAFF" && u.status === "ACTIVE"));
+  cover(item:PropertyItem):DisplayPhoto | undefined {
+    const photo=item.coverPhoto?displayPhoto(item.coverPhoto):demoPropertyCover(item.id);
+    return photo && !this.failedCovers().has(photo.src)?photo:undefined;
+  }
+  failCover(src:string):void {this.failedCovers.update(s=>new Set([...s,src]));}
+  staffName(id:string):string {
+    const u=this.staffDirectory().find(u=>u.id.toLowerCase()===id.toLowerCase());
+    return u ? (u.fullName || u.username) + (u.role!=="STAFF" || u.status!=="ACTIVE" ? " (không hoạt động)" : "") : "Mã NV " + id.slice(0,8);
+  }
+  loadStaffDirectory():void {
+    if(this.staffLoading())return;
+    this.staffLoading.set(true);this.staffError.set("");
+    this.userApi.getUsers().pipe(takeUntilDestroyed(this.destroyRef),finalize(()=>this.staffLoading.set(false))).subscribe({
+      next: users=>this.staffDirectory.set(users),
+      error:()=>this.staffError.set("Không tải được danh sách nhân viên. Thử làm mới.")
+    });
+  }
+  changeStaff(item:PropertyItem,id:string,remove:boolean):void {
+    if(this.staffBusy() || !id || this.selected()?.id!==item.id) return;
+    if(!remove && !this.activeStaff().some(u=>u.id===id))return;
+    this.staffBusy.set(true);this.staffError.set("");
+    const action: import("rxjs").Observable<unknown> = remove?this.propertyApi.revokeStaff(item.id,id):this.propertyApi.assignStaff(item.id,id);
+    action.pipe(takeUntilDestroyed(this.destroyRef),finalize(()=>this.staffBusy.set(false))).subscribe({
+      next:()=>{
+        const apply=(row:PropertyItem)=>row.id===item.id?{...row,assignedStaffIds:remove?(row.assignedStaffIds??[]).filter(v=>v!==id):[...new Set([...(row.assignedStaffIds??[]),id])]}:row;
+        this.properties.update(rows=>rows.map(apply)); this.selected.update(row=>row?apply(row):null);this.staffChoice.set("");
+      },error:()=>this.staffError.set("Không thể cập nhật phân công. Kiểm tra quyền và trạng thái nhân viên.")
+    });
+  }
 
   readonly properties = signal<PropertyItem[]>([]);
   readonly loaded = signal(false);
@@ -105,6 +154,7 @@ export class PropertyManagementComponent implements OnInit {
       .subscribe({
         next: (rows) => {
           this.properties.set(rows);
+          if(rows.some(row=>Array.isArray(row.assignedStaffIds)))this.loadStaffDirectory();
           this.loaded.set(true);
           this.page.set(clampPage(this.page(), this.filteredProperties().length, this.pageSize));
         },
@@ -128,10 +178,18 @@ export class PropertyManagementComponent implements OnInit {
     this.notice.set("");
     this.formError.set("");
     this.form = emptyForm();
+    this.selected.set(null);this.photoDraft.set(null);this.photoBusy.set(false);
     this.panel.set("create");
   }
 
+  openEdit(row:PropertyItem):void {
+    this.notice.set("");this.formError.set("");this.selected.set(row);
+    this.photoDraft.set(null);this.photoBusy.set(false);
+    this.form={name:row.name,address:row.address,description:row.description??"",contactPhone:row.contactPhone??""};
+    this.panel.set("edit");
+  }
   openDetail(row: PropertyItem): void {
+    this.staffChoice.set("");
     this.notice.set("");
     this.detailError.set("");
     this.selected.set(row);
@@ -144,13 +202,13 @@ export class PropertyManagementComponent implements OnInit {
         finalize(() => this.detailLoading.set(false)),
       )
       .subscribe({
-        next: (item) => this.selected.set(item),
+        next: (item) => { if(this.panel()==="detail" && this.selected()?.id===row.id)this.selected.set(item); },
         error: (err: HttpErrorResponse) => this.detailError.set(this.errorText(err)),
       });
   }
 
   closePanel(): void {
-    if (this.saving()) return;
+    if (this.saving() || this.photoBusy() || this.staffBusy()) return;
     this.panel.set(null);
     this.selected.set(null);
     this.detailError.set("");
@@ -158,7 +216,7 @@ export class PropertyManagementComponent implements OnInit {
   }
 
   submitCreate(): void {
-    if (this.saving()) return;
+    if (this.saving() || this.photoBusy()) return;
     const name = this.form.name.trim();
     const address = this.form.address.trim();
     const description = this.form.description.trim();
@@ -183,10 +241,12 @@ export class PropertyManagementComponent implements OnInit {
       description: description || null,
       contactPhone: contactPhone || null,
     };
+    const photos=this.photoDraft();if(photos!==null)payload.photos=photos;
+    const selected=this.selected();const editing=this.panel()==="edit";
+    if(editing && !selected)return;
     this.formError.set("");
     this.saving.set(true);
-    this.propertyApi
-      .create(payload)
+    (editing && selected ? this.propertyApi.update(selected.id,payload) : this.propertyApi.create(payload))
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.saving.set(false)),
@@ -197,7 +257,8 @@ export class PropertyManagementComponent implements OnInit {
           this.form = emptyForm();
           this.query.set("");
           this.page.set(1);
-          this.notice.set("Đã tạo khu trọ thành công.");
+          this.notice.set(editing?"Đã cập nhật khu trọ thành công.":"Đã tạo khu trọ thành công.");
+          this.photoDraft.set(null);
           this.load();
         },
         error: (err: HttpErrorResponse) => this.formError.set(this.errorText(err)),
