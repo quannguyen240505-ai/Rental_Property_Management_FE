@@ -167,6 +167,38 @@ describe('PublicRoomsComponent', () => {
     }
   });
 
+  it('renders labeled demo photos only for the matching room and property UUIDs', () => {
+    const demo = {...rooms[0], id: '5485b294-83be-4d08-a915-9defa752cca7', propertyId: 'af74b2eb-5f10-433c-a7b0-5473ff892c3c'};
+    http.expectOne('/api/public/rooms').flush([demo, rooms[1], {...demo, id: 'af2102cb-caec-463b-ac54-d41f901967a0'}]);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelectorAll('.room-cover-photo').length).toBe(1);
+    expect(root.querySelector('.demo-photo-badge')).toBeNull(); expect(root.querySelector('.demo-gallery-note')).not.toBeNull();
+    const dialog = openDetails();
+    expect(dialog.querySelectorAll('.gallery-thumb').length).toBe(5);
+    expect(dialog.textContent).toContain('không phải ảnh chụp thực tế');
+    const before = dialog.querySelector('.gallery-main')?.getAttribute('src');
+    dialog.querySelector<HTMLButtonElement>('.gallery-arrow.next')!.click();
+    fixture.detectChanges();
+    expect(dialog.querySelector('.gallery-main')?.getAttribute('src')).not.toBe(before);
+    dialog.querySelectorAll<HTMLButtonElement>('.gallery-thumb')[0].click();
+    fixture.detectChanges();
+    expect(dialog.querySelector('.gallery-main')?.getAttribute('src')).toBe(before);
+    dialog.dispatchEvent(new Event('close'));
+    expect(component.photoIndex()).toBe(0);
+  });
+
+  it('falls back when demo assets fail to load', () => {
+    const demo = {...rooms[0], id: '5485b294-83be-4d08-a915-9defa752cca7', propertyId: 'af74b2eb-5f10-433c-a7b0-5473ff892c3c'};
+    http.expectOne('/api/public/rooms').flush([demo]);
+    fixture.detectChanges();
+    for (const photo of component.roomPhotos(demo)) component.markPhotoFailed(photo.src);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.room-cover-photo')).toBeNull();
+    expect(root.querySelector('.cover svg')).not.toBeNull();
+  });
+
   it('handles API errors and retries', () => {
     http.expectOne('/api/public/rooms').flush(null, {
       status: 503,

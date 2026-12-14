@@ -16,7 +16,9 @@
             "index": "src/index.html",
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
-            "assets": [],
+            "assets": [
+              { "glob": "**/*", "input": "src/assets/room-demo", "output": "assets/room-demo/" }
+            ],
             "styles": [
               "src/styles.css"
             ],
