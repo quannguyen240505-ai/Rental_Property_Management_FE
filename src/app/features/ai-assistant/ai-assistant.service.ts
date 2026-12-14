@@ -14,4 +14,10 @@ export class AiAssistantService {
       .post<AiChatResponse>("/api/ai/chat", body)
       .pipe(timeout({ first: 45_000 }));
   }
+
+  downloadDocument(name: string): Observable<Blob> {
+    return this.http
+      .get("/api/ai/documents", { params: { name }, responseType: "blob" })
+      .pipe(timeout({ first: 15_000 }));
+  }
 }

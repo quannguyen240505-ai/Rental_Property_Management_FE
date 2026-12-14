@@ -3,6 +3,7 @@ import {
   HttpTestingController,
   provideHttpClientTesting,
 } from "@angular/common/http/testing";
+import { signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,17 +18,19 @@ describe("AiAssistantComponent", () => {
     'button[aria-label="Bắt đầu cuộc trò chuyện mới"]';
   const question = "Hóa đơn sau khi phát hành có trạng thái gì?";
   const answer = "Hóa đơn chuyển từ DRAFT sang ISSUED.";
+  const role = signal("CUSTOMER");
   let fixture: ComponentFixture<AiAssistantComponent>;
   let host: HTMLElement;
   let http: HttpTestingController;
 
   beforeEach(() => {
+    role.set("CUSTOMER");
     TestBed.configureTestingModule({
       imports: [AiAssistantComponent],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { activeSessionId: () => 1 } },
+        { provide: AuthService, useValue: { activeSessionId: () => 1, role } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -40,6 +43,8 @@ describe("AiAssistantComponent", () => {
   afterEach(() => {
     http.verify();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   function element<T extends HTMLElement = HTMLElement>(selector: string): T {
@@ -109,28 +114,27 @@ describe("AiAssistantComponent", () => {
     http.expectNone(endpoint);
   });
 
-  it("hiển thị lời chào và chỉ gửi câu hỏi gợi ý khi được chọn", () => {
-    click(launcher);
-    expect(host.textContent).toContain("Xin chào!");
-    expect(
-      Array.from(host.querySelectorAll(".suggestions button")).map((button) =>
-        button.textContent?.trim(),
-      ),
-    ).toEqual([
-      "Hóa đơn được phát hành như thế nào?",
-      "Cần thông tin gì để lập hợp đồng thuê?",
-      "Làm thế nào để đặt lịch xem phòng?",
-      "Đăng ký tài khoản xong tôi đã là người thuê chưa?",
-    ]);
-    http.expectNone(endpoint);
+  it.each([
+    ["CUSTOMER", 4, "Tôi muốn tìm phòng trọ thì bắt đầu từ đâu?"],
+    ["TENANT", 4, "Tôi có được cho bạn bè ở lại qua đêm không?"],
+    ["STAFF", 3, "Tôi cần làm gì khi khách đến xem phòng?"],
+    ["OWNER", 3, "Làm thế nào để quản lý bảng giá?"],
+  ])(
+    "hiển thị gợi ý theo vai trò %s và gửi khi được chọn",
+    (userRole, count, first) => {
+      role.set(userRole);
+      click(launcher);
+      expect(host.textContent).toContain("Xin chào!");
+      expect(host.querySelectorAll(".suggestions button")).toHaveLength(count);
+      expect(element(".suggestions button").textContent?.trim()).toBe(first);
+      http.expectNone(endpoint);
 
-    click(".suggestions button");
-    const request = http.expectOne(endpoint);
-    expect(request.request.body).toEqual({
-      question: "Hóa đơn được phát hành như thế nào?",
-    });
-    request.flush({ answer, sources: [] });
-  });
+      click(".suggestions button");
+      const request = http.expectOne(endpoint);
+      expect(request.request.body).toEqual({ question: first });
+      request.flush({ answer, sources: [] });
+    },
+  );
 
   it.each(["", "   \t\n "])("từ chối câu hỏi trống %j", (input) => {
     click(launcher);
@@ -199,24 +203,41 @@ describe("AiAssistantComponent", () => {
     nextRequest.flush({ answer, sources: [] });
   });
 
-  it("giữ xuống dòng, gộp chunk cùng tệp và hiển thị tên tài liệu", () => {
+  it("hiển thị Markdown và giữ từng đoạn trích khi gộp theo tệp", () => {
     askQuestion();
     const source = {
       title: "Hóa đơn, thanh toán và thu cọc",
       source: "billing-and-payment.md",
       chunkId: "rental-rag:billing-and-payment:001",
       score: 0.9222,
+      content: "**Đoạn thứ nhất.**",
     };
-    const multiline = `${answer}\nSau đó người thuê có thể thanh toán.`;
     http.expectOne(endpoint).flush({
-      answer: multiline,
-      sources: [source, { ...source, chunkId: "second-chunk" }],
+      answer: [
+        "### Hóa đơn",
+        "",
+        "**Kiểm tra** *kỳ thanh toán*.\nGiữ chứng từ.",
+        "",
+        "1. Xem số tiền",
+        "",
+        "| Khoản | Đơn vị |",
+        "| --- | --- |",
+        "| Điện | kWh |",
+      ].join("\n"),
+      sources: [
+        source,
+        { ...source, chunkId: "second-chunk", content: "Đoạn thứ hai." },
+      ],
     });
     fixture.detectChanges();
 
-    expect(
-      element(".message:not(.message--user) .message-text").textContent,
-    ).toBe(multiline);
+    const message = element(".message:not(.message--user) .message-text");
+    expect(message.querySelector("h3")?.textContent).toBe("Hóa đơn");
+    expect(message.querySelector("p strong")?.textContent).toBe("Kiểm tra");
+    expect(message.querySelector("p em")?.textContent).toBe("kỳ thanh toán");
+    expect(message.querySelector("p br")).not.toBeNull();
+    expect(message.querySelector("ol li")?.textContent).toBe("Xem số tiền");
+    expect(message.querySelector("table td")?.textContent).toBe("Điện");
     const display = element<HTMLDetailsElement>("details.references");
     expect(display.open).toBe(false);
     expect(display.querySelector("summary")?.textContent).toContain(
@@ -227,8 +248,17 @@ describe("AiAssistantComponent", () => {
     expect(display.textContent).toContain(source.title);
     expect(display.textContent).toContain(source.source);
     expect(display.textContent).not.toContain(String(source.score));
-    expect(display.querySelectorAll("li").length).toBe(1);
-    expect(display.querySelector("a")).toBeNull();
+    expect(display.querySelectorAll(".reference-list > li")).toHaveLength(1);
+
+    const preview = element<HTMLDetailsElement>(".source-preview");
+    expect(preview.open).toBe(false);
+    click(".source-preview summary");
+    expect(preview.open).toBe(true);
+    expect(preview.querySelector(".excerpt-list strong")?.textContent).toBe(
+      "Đoạn thứ nhất.",
+    );
+    expect(preview.querySelectorAll(".excerpt-list > li")).toHaveLength(2);
+    expect(preview.textContent).toContain("Đoạn thứ hai.");
   });
 
   it("hiển thị câu trả lời khi thiếu nguồn", () => {
@@ -239,7 +269,7 @@ describe("AiAssistantComponent", () => {
     fixture.detectChanges();
     expect(
       element(".message:not(.message--user) .message-text").textContent,
-    ).toBe(insufficient);
+    ).toContain(insufficient);
     expect(host.querySelector(".references")).toBeNull();
   });
 
@@ -373,27 +403,105 @@ describe("AiAssistantComponent", () => {
     http.expectNone(endpoint);
   });
 
-  it("hiển thị HTML, script và tên nguồn dưới dạng văn bản", () => {
-    askQuestion();
+  it("giữ tin nhắn người dùng thuần văn bản và chặn HTML, liên kết, ảnh trong Markdown", () => {
     const markup = "<img src=x onerror=alert(1)>\n<script>alert(1)</script>";
+    const markdown = [
+      markup,
+      "[Liên kết](javascript:void(0))",
+      "![Ảnh](https://example.invalid/anh.png)",
+      "<https://example.invalid>",
+    ].join("\n");
+    const userText = "**Câu hỏi**\n" + markup;
+    askQuestion(userText);
     http.expectOne(endpoint).flush({
-      answer: markup,
+      answer: markdown,
       sources: [
         {
           title: "<b>Nguồn</b>",
           source: "javascript:alert(1)",
           chunkId: "1",
           score: 1,
+          content: markdown,
         },
       ],
     });
     fixture.detectChanges();
     const log = element('[role="log"]');
+    expect(element(".message--user .message-text").textContent).toBe(userText);
     expect(
       element(".message:not(.message--user) .message-text").textContent,
-    ).toBe(markup);
+    ).toContain("<script>alert(1)</script>");
     expect(element(".references").textContent).toContain("<b>Nguồn</b>");
+    expect(element(".source-preview").textContent).toContain(
+      "<script>alert(1)</script>",
+    );
     expect(log.querySelector("img, script, b, a")).toBeNull();
+  });
+
+  it("báo trạng thái tải, cho thử lại khi lỗi và lưu tệp gốc khi thành công", () => {
+    vi.useFakeTimers();
+    const createObjectURL = vi.fn(() => "blob:http://localhost/document");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL = createObjectURL;
+        static override revokeObjectURL = revokeObjectURL;
+      },
+    );
+    const savedLinks: HTMLAnchorElement[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function (this: HTMLAnchorElement) {
+        savedLinks.push(this);
+      },
+    );
+    const source = "pricing-and-fees.md";
+    const download = "/api/ai/documents?name=" + source;
+    askQuestion();
+    http.expectOne(endpoint).flush({
+      answer,
+      sources: [
+        {
+          title: "Bảng giá",
+          source,
+          chunkId: "1",
+          score: 0.95,
+          content: "Đoạn trích",
+        },
+      ],
+    });
+    fixture.detectChanges();
+    click("details.references > summary");
+    click(".source-download");
+    const first = http.expectOne({ method: "GET", url: download });
+    const button = element<HTMLButtonElement>(".source-download");
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain("Đang tải");
+
+    first.flush(new Blob(), { status: 404, statusText: "Not Found" });
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(element(".download-error").textContent).toContain(
+      "Không tải được tài liệu",
+    );
+
+    click(".source-download");
+    const file = new Blob(["# Toàn bộ tài liệu"], { type: "text/markdown" });
+    http.expectOne({ method: "GET", url: download }).flush(file);
+    fixture.detectChanges();
+    expect(host.querySelector(".download-error")).toBeNull();
+    expect(button.disabled).toBe(false);
+    expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(file);
+    expect(savedLinks).toHaveLength(1);
+    expect(savedLinks[0].download).toBe(source);
+    expect(savedLinks[0].href).toBe("blob:http://localhost/document");
+    vi.advanceTimersByTime(1_000);
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith(savedLinks[0].href);
+
+    click(".source-download");
+    const pending = http.expectOne({ method: "GET", url: download });
+    click(startNewConversation);
+    expect(pending.cancelled).toBe(true);
   });
 
   it("gửi bằng Enter, giữ Shift+Enter và bỏ qua Enter khi IME đang nhập", () => {

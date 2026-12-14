@@ -15,11 +15,12 @@ import {
   viewChild,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { Subscription, TimeoutError, finalize, map } from "rxjs";
+import { Subject, TimeoutError, finalize, map, takeUntil, tap } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
-import { AiChatMessage } from "./ai-assistant.models";
+import { AiChatDocument, AiChatMessage } from "./ai-assistant.models";
 import { AiAssistantService } from "./ai-assistant.service";
+import { AiMarkdownComponent } from "./ai-markdown.component";
 
 interface ChatFailure {
   readonly message: string;
@@ -36,11 +37,36 @@ const ERROR_MESSAGES: Partial<Record<number, string>> = {
   504: "Trợ lý phản hồi quá lâu. Bạn có thể thử lại.",
 };
 const GENERIC_ERROR = "Không thể nhận câu trả lời. Bạn có thể thử lại.";
+const ROLE_SUGGESTIONS: Readonly<Record<string, readonly string[]>> = {
+  CUSTOMER: [
+    "Tôi muốn tìm phòng trọ thì bắt đầu từ đâu?",
+    "Thuê phòng cần chuẩn bị những gì?",
+    "Tiền Wi-Fi mỗi tháng bao nhiêu?",
+    "Làm thế nào để đặt lịch xem phòng?",
+  ],
+  TENANT: [
+    "Tôi có được cho bạn bè ở lại qua đêm không?",
+    "Nếu phòng bị hỏng thiết bị thì liên hệ ai?",
+    "Tiền điện, nước được tính như thế nào?",
+    "Nếu muốn trả phòng trước hạn thì cần làm gì?",
+  ],
+  STAFF: [
+    "Tôi cần làm gì khi khách đến xem phòng?",
+    "Làm thế nào để ghi nhận tiền cọc?",
+    "Tôi cần hỗ trợ người thuê như thế nào?",
+  ],
+  OWNER: [
+    "Làm thế nào để quản lý bảng giá?",
+    "Quy trình lập hợp đồng thuê như thế nào?",
+    "Cần làm gì khi người thuê trả phòng?",
+  ],
+};
+type DownloadStatus = "loading" | "error";
 
 @Component({
   selector: "app-ai-assistant",
   standalone: true,
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, AiMarkdownComponent],
   templateUrl: "./ai-assistant.component.html",
   styleUrl: "./ai-assistant.component.css",
 })
@@ -56,23 +82,23 @@ export class AiAssistantComponent {
     viewChild<ElementRef<HTMLTextAreaElement>>("questionInput");
   private readonly transcript =
     viewChild<ElementRef<HTMLElement>>("transcript");
-  private pendingRequest?: Subscription;
+  private readonly conversationReset = new Subject<void>();
   private composing = false;
 
   readonly sessionId = input.required<number>();
 
   protected readonly maxQuestionLength = 1_000;
-  protected readonly suggestions = [
-    "Hóa đơn được phát hành như thế nào?",
-    "Cần thông tin gì để lập hợp đồng thuê?",
-    "Làm thế nào để đặt lịch xem phòng?",
-    "Đăng ký tài khoản xong tôi đã là người thuê chưa?",
-  ];
+  protected readonly suggestions = computed(
+    () => ROLE_SUGGESTIONS[this.auth.role() ?? ""] ?? [],
+  );
   protected readonly isOpen = signal(false);
   protected readonly messages = signal<AiChatMessage[]>([]);
   protected readonly draft = signal("");
   protected readonly loading = signal(false);
   protected readonly failure = signal<ChatFailure | null>(null);
+  protected readonly downloads = signal<ReadonlyMap<string, DownloadStatus>>(
+    new Map(),
+  );
   protected readonly questionLength = computed(
     () => this.draft().trim().length,
   );
@@ -160,9 +186,9 @@ export class AiAssistantComponent {
   }
 
   protected startNewConversation(): void {
-    this.pendingRequest?.unsubscribe();
-    this.pendingRequest = undefined;
+    this.conversationReset.next();
     this.messages.set([]);
+    this.downloads.set(new Map());
     this.draft.set("");
     this.failure.set(null);
     this.composing = false;
@@ -223,6 +249,54 @@ export class AiAssistantComponent {
     if (question && this.canRequest()) this.requestAnswer(question);
   }
 
+  protected downloadDocument(name: string): void {
+    if (!this.isCurrentSession() || this.downloads().get(name) === "loading")
+      return;
+
+    this.setDownloadStatus(name, "loading");
+    this.api
+      .downloadDocument(name)
+      .pipe(
+        takeUntil(this.conversationReset),
+        takeUntilDestroyed(this.destroyRef),
+        tap((file) => {
+          if (!this.isCurrentSession()) return;
+          this.saveDocument(name, file);
+          this.setDownloadStatus(name);
+        }),
+      )
+      .subscribe({
+        error: () => {
+          if (this.isCurrentSession()) this.setDownloadStatus(name, "error");
+        },
+      });
+  }
+
+  private setDownloadStatus(name: string, status?: DownloadStatus): void {
+    this.downloads.update((current) => {
+      const downloads = new Map(current);
+      if (status) downloads.set(name, status);
+      else downloads.delete(name);
+      return downloads;
+    });
+  }
+
+  private saveDocument(name: string, file: Blob): void {
+    const document = this.host.nativeElement.ownerDocument;
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(file);
+    link.href = url;
+    link.download = name;
+    link.hidden = true;
+    try {
+      document.body.append(link);
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    }
+  }
+
   private focusInput(): void {
     this.questionInput()?.nativeElement.focus({ preventScroll: true });
   }
@@ -240,19 +314,30 @@ export class AiAssistantComponent {
     this.failure.set(null);
     this.focusInput();
 
-    this.pendingRequest = this.api
+    this.api
       .ask(question)
       .pipe(
         map(({ answer, sources }): AiChatMessage => {
-          const sourcesByFile = new Map(
-            sources.map((source) => [source.source, source]),
-          );
+          const sourcesByFile = new Map<string, AiChatDocument>();
+          for (const source of sources) {
+            let document = sourcesByFile.get(source.source);
+            if (!document) {
+              document = {
+                title: source.title,
+                source: source.source,
+                chunks: [],
+              };
+              sourcesByFile.set(source.source, document);
+            }
+            document.chunks.push(source);
+          }
           return {
             author: "assistant",
             text: answer,
             sources: [...sourcesByFile.values()],
           };
         }),
+        takeUntil(this.conversationReset),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
