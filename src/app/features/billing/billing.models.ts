@@ -18,12 +18,58 @@ export interface InvoiceRequest {
   billingPeriod: string; lines: InvoiceLineRequest[];
   replacesInvoiceId?: string | null;
 }
-export interface Invoice extends Omit<InvoiceRequest, 'lines'> {
+export interface Invoice extends Omit<InvoiceRequest, 'lines' | 'billingPeriod'> {
+  billingPeriod: string | null;
+  rentalPeriodNumber?: number | null;
   id: string; status: InvoiceStatus; issueDate: string | null; dueDate: string | null;
   originalDueDate?: string | null;
   cancelledBy?: string | null; cancelledAt?: string | null; cancellationReason?: string | null;
   totalAmount: number; paidAmount: number; outstandingAmount: number;
   createdBy: string; createdAt: string; lines: InvoiceLine[];
+}
+
+export interface MeterRoom {
+  propertyId: string;
+  roomId: string;
+}
+
+export interface RoomMeter {
+  id: string;
+  utilityType: UtilityType;
+  serialNumber: string;
+  installedAt: string;
+}
+
+export interface RentalMeterReading {
+  id: string;
+  meterId: string;
+  replacementMeterId: string | null;
+  measuredAt: string;
+  recordedAt: string;
+  value: number;
+  replacementInitialValue: number | null;
+  evidenceUrl: string;
+  revision: number;
+  status: "PENDING" | "VERIFIED" | "DISPUTED";
+  reason: string | null;
+  disputeReason: string | null;
+  current: boolean;
+}
+
+export interface RoomMeterHistory {
+  meters: RoomMeter[];
+  readings: RentalMeterReading[];
+}
+
+export interface RentalPeriodKey extends MeterRoom {
+  contractId: string;
+  periodNumber: number;
+}
+
+export interface RentalPeriodContext {
+  periodStart: string;
+  periodEndExclusive: string;
+  billableUntilExclusive: string;
 }
 
 export type CollectionStatus = "PENDING_OWNER_VERIFICATION" | "APPLIED" | "RECONCILIATION_REQUIRED";

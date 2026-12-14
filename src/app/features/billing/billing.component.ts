@@ -4,9 +4,9 @@ import { PaymentHistoryComponent } from "./payment-history.component";
 import { PaymentExtensionsComponent } from "./payment-extensions.component";
 import { InvoiceCollectionsComponent } from "./invoice-collections.component";
 import { MeterEvidenceComponent } from "./meter-evidence.component";
-import { HttpEventType } from "@angular/common/http";
+import { RoomMetersComponent } from "./room-meters.component";
 import { CommonModule } from "@angular/common";
-import { HttpErrorResponse } from "@angular/common/http";
+import { HttpErrorResponse, HttpEventType } from "@angular/common/http";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
@@ -28,6 +28,8 @@ import {
   InvoiceRequest,
   MeterReading,
   MeterReadingRequest,
+  RentalPeriodContext,
+  RentalPeriodKey,
 } from "./billing.models";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,6 +60,7 @@ const newLine = (): InvoiceLineRequest => ({
     PaymentExtensionsComponent,
     InvoiceCollectionsComponent,
     MeterEvidenceComponent,
+    RoomMetersComponent,
   ],
   templateUrl: "./billing.component.html",
   styleUrl: "./billing.component.css",
@@ -132,7 +135,12 @@ export class BillingComponent {
   readonly invoice = signal<Invoice | null>(null);
   readonly queried = signal(false);
   readonly uuidPattern = UUID.source;
-  tab: "meter" | "invoice" = "meter";
+  tab: "meter" | "room-meters" | "invoice" = "meter";
+  rentalPeriod: RentalPeriodKey = { contractId: "", propertyId: "", roomId: "", periodNumber: 1 };
+  rentalContext = signal<RentalPeriodContext | null>(null);
+  rentalInvoices = signal<Invoice[]>([]);
+  rentalReplacement = signal<Invoice | null>(null);
+  rentalFeeCodes = "";
   meter: MeterReadingRequest = {
     propertyId: "",
     roomId: "",
@@ -278,15 +286,25 @@ export class BillingComponent {
             METER_IMAGE_DIMENSIONS_TOO_LARGE: fallback[413],
             METER_EVIDENCE_STORAGE_UNAVAILABLE: "Không lưu được ảnh. Vui lòng thử lại.",
           };
+          const rentalErrors: Record<string, string> = {
+            RENTAL_DRAFT_SOURCE_CHANGED: "Dữ liệu nguồn đã thay đổi. Hủy bản nháp và lập hóa đơn thay thế.",
+            RENTAL_DRAFT_REPLACEMENT_REQUIRED: "Hủy bản nháp cũ và lập bản thay thế có chỉ số đã xác minh.",
+            RENTAL_METER_PERIOD_NOT_CLOSED: "Kỳ thuê chưa đến thời điểm chốt chỉ số.",
+            METER_EVIDENCE_MISSING: "Không tìm thấy ảnh minh chứng. Kiểm tra chỉ số trước khi phát hành.",
+            VERIFIED_METER_BOUNDARY_REQUIRED_ELECTRICITY: "Thiếu chỉ số điện đã xác minh tại biên kỳ hoặc lúc thay công tơ.",
+            VERIFIED_METER_BOUNDARY_REQUIRED_WATER: "Thiếu chỉ số nước đã xác minh tại biên kỳ hoặc lúc thay công tơ.",
+            REQUIRED_UTILITY_PRICE_MISSING_ELECTRICITY: "Thiếu giá điện áp dụng tại ngày đầu kỳ thuê.",
+            REQUIRED_UTILITY_PRICE_MISSING_WATER: "Thiếu giá nước áp dụng tại ngày đầu kỳ thuê.",
+          };
           this.error.set(
             typeof detail === "string" && detail.trim()
-              ? imageErrors[detail] ?? detail
+              ? rentalErrors[detail] ?? imageErrors[detail] ?? detail
               : fallback[e.status] || `Lỗi máy chủ (${e.status}).`,
           );
         },
       });
   }
-  selectTab(tab: "meter" | "invoice") {
+  selectTab(tab: "meter" | "room-meters" | "invoice") {
     if (!this.busy()) {
       this.tab = tab;
       this.clear();
@@ -500,9 +518,60 @@ export class BillingComponent {
       row.billingPeriod === this.draft.billingPeriod && row.status !== "CANCELLED");
   }
 
+  selectRentalContract(row: ContractSelection | null) {
+    this.rentalPeriod.contractId = row?.contract.id ?? "";
+    this.rentalPeriod.roomId = row?.room.id ?? "";
+    this.rentalPeriod.propertyId = row?.room.propertyId ?? "";
+    this.resetRentalContext();
+  }
+
+  resetRentalContext() {
+    this.rentalContext.set(null);
+    this.rentalInvoices.set([]);
+    this.rentalReplacement.set(null);
+  }
+
+  loadRentalPeriod() {
+    const key = { ...this.rentalPeriod };
+    if (!key.contractId || !Number.isInteger(key.periodNumber) || key.periodNumber < 1 || key.periodNumber > 1200) return;
+    this.resetRentalContext();
+    this.run(this.api.rentalPeriod(key), ({ context, invoices }) => {
+      this.rentalContext.set(context);
+      this.rentalInvoices.set(invoices);
+    });
+  }
+
+  createRentalDraft() {
+    if (!this.rentalContext() || this.isStaff()) return;
+    const replacesInvoiceId = this.rentalReplacement()?.id;
+    const applicableFees = [...new Set(this.rentalFeeCodes.split(",").map(code => code.trim().toUpperCase()).filter(Boolean))];
+    this.run(this.api.createRentalPeriodDraft({ ...this.rentalPeriod, replacesInvoiceId, applicableFees }), invoice => {
+      this.rentalInvoices.update(rows => [invoice, ...rows]);
+      this.rentalReplacement.set(null);
+      this.showInvoice(invoice);
+      this.success.set("Đã lập hóa đơn nháp theo kỳ thuê.");
+    });
+  }
+
   prepareReplacement(source: Invoice) {
     if (this.isStaff() || this.busy() || source.status !== "CANCELLED" || source.issueDate || source.paidAmount !== 0) return;
-    this.run(this.api.list(source.contractId, source.billingPeriod), rows => {
+    if (source.rentalPeriodNumber) {
+      const { contractId, roomId, propertyId, rentalPeriodNumber: periodNumber } = source;
+      const key = { contractId, roomId, propertyId, periodNumber };
+      this.run(this.api.rentalPeriod(key), ({ context, invoices }) => {
+        if (this.replacementUnavailable(invoices, source.id)) {
+          return this.fail("Kỳ đã có hóa đơn chưa hủy hoặc bản nháp này đã được thay thế.");
+        }
+        this.rentalPeriod = key;
+        this.rentalContext.set(context);
+        this.rentalInvoices.set(invoices);
+        this.rentalReplacement.set(source);
+      });
+      return;
+    }
+    const billingPeriod = source.billingPeriod;
+    if (!billingPeriod) return;
+    this.run(this.api.list(source.contractId, billingPeriod), rows => {
       this.invoiceHistory.set(rows);
       if (this.replacementUnavailable(rows, source.id)) {
         return this.fail("Kỳ đã có hóa đơn chưa hủy hoặc bản nháp này đã được thay thế.");
@@ -511,7 +580,7 @@ export class BillingComponent {
       this.replacementConflict.set(false);
       this.draft = {
         propertyId: source.propertyId, roomId: source.roomId, contractId: source.contractId,
-        tenantUserId: source.tenantUserId, billingPeriod: source.billingPeriod, replacesInvoiceId: source.id,
+        tenantUserId: source.tenantUserId, billingPeriod, replacesInvoiceId: source.id,
         lines: source.lines.map(({ lineType, description, quantity, unitPrice }) =>
           ({ lineType, description, quantity, unitPrice })),
       };
@@ -540,10 +609,12 @@ export class BillingComponent {
     );
   }
   private showInvoice(i: Invoice) {
+    this.rentalInvoices.update(rows => rows.map(row => row.id === i.id ? i : row));
     this.invoice.set(i);
     this.invoiceHistory.update(rows => {
       if (rows.some(row => row.id === i.id)) return rows.map(row => row.id === i.id ? i : row);
-      return rows.some(row => row.contractId === i.contractId && row.billingPeriod === i.billingPeriod)
+      return rows.some(row => row.contractId === i.contractId && row.billingPeriod === i.billingPeriod
+        && row.rentalPeriodNumber === i.rentalPeriodNumber)
         ? [i, ...rows] : rows;
     });
     this.invoiceId = i.id;
@@ -565,7 +636,7 @@ export class BillingComponent {
 
   issueInvoice() {
     const i = this.invoice();
-    if (!i || i.status !== "DRAFT" || !this.confirmIssue) return;
+    if (this.isStaff() || !i || i.status !== "DRAFT" || !this.confirmIssue) return;
     this.run(this.api.issue(i.id), (result) => {
       this.showInvoice(result);
       this.success.set("Đã phát hành hóa đơn.");

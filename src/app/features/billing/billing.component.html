@@ -11,13 +11,17 @@
   <app-debt-summary [refresh]="debtRefresh()" />
 
   <nav class="tabs" aria-label="Chức năng Billing">
+    <button type="button" [class.active]="tab === 'room-meters'" [disabled]="busy()"
+      (click)="selectTab('room-meters')">
+      Công tơ theo phòng
+    </button>
     <button
       type="button"
       [class.active]="tab === 'meter'"
       [disabled]="busy()"
       (click)="selectTab('meter')"
     >
-      Chỉ số điện nước
+      Chỉ số tháng
     </button>
     <button
       type="button"
@@ -37,7 +41,9 @@
   @if (busy()) {
     <p role="status">Đang xử lý...</p>
   }
-  @if (tab === "meter") {
+  @if (tab === "room-meters") {
+    <app-room-meters [owner]="currentRole() === 'OWNER'" />
+  } @else if (tab === "meter") {
     <section class="panel">
       <h2>Ghi chỉ số</h2>
       <form #meterForm="ngForm" (ngSubmit)="saveMeter()">
@@ -176,6 +182,43 @@
       }
     </section>
   } @else {
+    <section class="panel">
+      <h2>Hóa đơn kỳ thuê</h2>
+      <fieldset class="fields" [disabled]="busy()">
+        <app-contract-picker [value]="rentalPeriod.contractId"
+          [disabled]="busy()" (selection)="selectRentalContract($event)" />
+        <label>Số kỳ thuê
+          <input type="number" min="1" max="1200" step="1" [(ngModel)]="rentalPeriod.periodNumber"
+            (ngModelChange)="resetRentalContext()" />
+        </label>
+        <div class="actions">
+          <button type="button" [disabled]="!rentalPeriod.contractId" (click)="loadRentalPeriod()">Tra cứu kỳ thuê</button>
+        </div>
+      </fieldset>
+      @if (rentalContext(); as context) {
+        <p>Đo chỉ số lúc 00:00 ngày {{ context.periodStart | date: "dd/MM/yyyy" : "+0700" }}
+          và 00:00 ngày {{ context.billableUntilExclusive | date: "dd/MM/yyyy" : "+0700" }} (giờ Việt Nam).</p>
+        @for (row of rentalInvoices(); track row.id) {
+          <button type="button" [disabled]="busy()" (click)="lookupInvoice(row.id)">
+            {{ labels[row.status] }} · {{ money(row.totalAmount) }} đ · {{ row.id }}
+          </button>
+        }
+        @if (!isStaff() && (rentalInvoices().length === 0 || rentalReplacement())) {
+          @if (rentalReplacement(); as source) {
+            <p>Thay thế bản nháp {{ source.id }}</p>
+            <button type="button" [disabled]="busy()" (click)="rentalReplacement.set(null)">Thoát lập bản thay thế</button>
+          }
+          <div class="actions">
+            <label>Mã phụ phí áp dụng (nếu có, cách nhau bằng dấu phẩy)
+              <input [(ngModel)]="rentalFeeCodes" [disabled]="busy()" />
+            </label>
+            <button type="button" class="primary" [disabled]="busy()" (click)="createRentalDraft()">
+              {{ rentalReplacement() ? "Tạo bản nháp thay thế" : "Lập hóa đơn kỳ thuê" }}
+            </button>
+          </div>
+        }
+      }
+    </section>
     @if (isStaff()) {
       <section class="panel">
         <h2>Hóa đơn theo phòng</h2>
@@ -333,7 +376,7 @@
           <span
             >Trạng thái:
             <strong>{{ labels[inv.status] || inv.status }}</strong></span
-          ><span>Kỳ: {{ inv.billingPeriod }}</span
+          ><span>Kỳ: {{ inv.rentalPeriodNumber ? "Kỳ thuê " + inv.rentalPeriodNumber : inv.billingPeriod }}</span
           >
           @if (inv.dueDate) {
             <span>Hạn: {{ inv.dueDate | date: "dd/MM/yyyy" }}</span>

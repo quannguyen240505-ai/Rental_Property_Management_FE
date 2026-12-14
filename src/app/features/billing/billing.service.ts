@@ -8,6 +8,12 @@ import {
   InvoiceCashHandover,
   MeterReading,
   MeterReadingRequest,
+  MeterRoom,
+  RentalMeterReading,
+  RentalPeriodContext,
+  RentalPeriodKey,
+  RoomMeter,
+  RoomMeterHistory,
   OnlinePaymentRequest,
   OnlinePaymentTransaction,
   PaymentExtension,
@@ -167,6 +173,46 @@ export class BillingService {
   }
 
   private readonly http = inject(HttpClient);
+  roomMeters(room: MeterRoom, boundaryDate = "") {
+    return this.http.get<RoomMeterHistory>("/api/meter-readings/boundaries", {
+      params: boundaryDate ? { ...room, boundaryDate } : { ...room },
+    });
+  }
+
+  registerRoomMeter(body: MeterRoom & Omit<RoomMeter, "id">) {
+    return this.http.post<RoomMeter>("/api/meter-readings/meters", body);
+  }
+
+  recordRentalMeterReading(body: MeterRoom & {
+    meterId: string;
+    measuredAt: string;
+    value: number;
+    replacementSerialNumber?: string;
+    replacementInitialValue?: number;
+    supersedesId?: string;
+    reason?: string;
+  }, image: File) {
+    const form = new FormData();
+    form.append("reading", new Blob([JSON.stringify(body)], { type: "application/json" }));
+    form.append("image", image);
+    return this.http.post<RentalMeterReading>("/api/meter-readings/boundaries", form);
+  }
+
+  decideRentalMeterReading(room: MeterRoom, id: string, action: "VERIFY" | "DISPUTE", reason?: string) {
+    return this.http.post<RentalMeterReading>(`/api/meter-readings/boundaries/${encodeURIComponent(id)}/decision`,
+      { action, reason }, { params: { ...room } });
+  }
+
+  rentalPeriod(key: RentalPeriodKey) {
+    return this.http.get<{ context: RentalPeriodContext; invoices: Invoice[] }>("/api/invoices/rental-periods", {
+      params: { ...key },
+    });
+  }
+
+  createRentalPeriodDraft(body: RentalPeriodKey & { replacesInvoiceId?: string; applicableFees: string[] }) {
+    return this.http.post<Invoice>("/api/invoices/rental-periods", body);
+  }
+
   createReading(body: MeterReadingRequest) {
     return this.http.post<MeterReading>("/api/meter-readings", body);
   }

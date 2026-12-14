@@ -40,7 +40,7 @@ import { formatVnd } from "../../shared/vnd-money.directive";
           <tbody>
             @for (i of p.content; track i.id) {
               <tr>
-                <td>{{ i.billingPeriod }}</td>
+                <td>{{ i.rentalPeriodNumber ? 'thuê ' + i.rentalPeriodNumber : i.billingPeriod }}</td>
                 <td>{{ labels[i.status] }}</td>
                 <td>{{ money(i.totalAmount) }} đ</td>
                 <td>{{ money(i.paidAmount) }} đ</td>
@@ -78,7 +78,7 @@ import { formatVnd } from "../../shared/vnd-money.directive";
     }
     @if (selected(); as i) {
       <section>
-        <h2>Chi tiết hóa đơn kỳ {{ i.billingPeriod }}</h2>
+        <h2>Chi tiết hóa đơn kỳ {{ i.rentalPeriodNumber ? 'thuê ' + i.rentalPeriodNumber : i.billingPeriod }}</h2>
         @if (i.dueDate) {
           <p>Hạn thanh toán: {{ i.dueDate | date: "dd/MM/yyyy" }}</p>
           @if (i.originalDueDate && i.originalDueDate !== i.dueDate) {

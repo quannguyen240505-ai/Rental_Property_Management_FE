@@ -15,6 +15,8 @@ describe("Billing financial regression", () => {
     createInvoice: vi.fn<(request: InvoiceRequest) => unknown>()
       .mockReturnValue(of({ id, status: "DRAFT" })),
     issue: vi.fn(),
+    rentalPeriod: vi.fn(),
+    createRentalPeriodDraft: vi.fn(),
     list: vi.fn(),
     debts: vi.fn().mockReturnValue(of({})),
     paymentHistory: vi.fn().mockReturnValue(of([])),
@@ -32,6 +34,9 @@ describe("Billing financial regression", () => {
     api.partialPaymentApprovals.mockClear();
     api.createInvoice.mockReset().mockReturnValue(of({ id, status: "DRAFT" }));
     api.list.mockReset();
+    api.issue.mockReset();
+    api.rentalPeriod.mockReset();
+    api.createRentalPeriodDraft.mockReset();
     TestBed.configureTestingModule({
       providers: [
         { provide: BillingService, useValue: api },
@@ -61,6 +66,26 @@ describe("Billing financial regression", () => {
     outstandingAmount: 0,
     lines: [{ id: "line", lineType: "RENT", description: "Tiền thuê", quantity: 1, unitPrice: 100, amount: 100 }],
   };
+
+  it("creates a rental-period draft and displays the server's stale source error when issuing", () => {
+    const key = { contractId: id, roomId: id, propertyId: id, periodNumber: 2 };
+    const context = { periodStart: "2026-02-28", periodEndExclusive: "2026-03-31", billableUntilExclusive: "2026-03-15" };
+    const draft: Invoice = { ...cancelledInvoice, billingPeriod: null, rentalPeriodNumber: 2, status: "DRAFT" };
+    api.rentalPeriod.mockReturnValue(of({ context, invoices: [] }));
+    api.createRentalPeriodDraft.mockReturnValue(of(draft));
+    api.issue.mockReturnValue(throwError(() => ({ status: 409, error: { message: "RENTAL_DRAFT_SOURCE_CHANGED" } })));
+
+    c.rentalPeriod = key;
+    c.loadRentalPeriod();
+    expect(c.rentalContext()).toEqual(context);
+    c.createRentalDraft();
+    expect(api.createRentalPeriodDraft).toHaveBeenCalledWith({ ...key, applicableFees: [] });
+    expect(c.invoice()).toEqual(draft);
+    c.confirmIssue = true;
+    c.issueInvoice();
+    expect(c.error()).toContain("Dữ liệu nguồn đã thay đổi");
+    expect(c.invoice()?.status).toBe("DRAFT");
+  });
 
   it.each(["OWNER", "STAFF"])("shows approval controls only to OWNER in the billing workspace (%s)", (actor) => {
     role.mockReturnValue(actor);
