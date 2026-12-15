@@ -25,6 +25,11 @@ import {
 
 export const routes: Routes = [
   {
+    path: "owner/settlements",
+    canActivate: [ownerGuard],
+    loadComponent: () => import("./features/billing/settlement.component").then(m => m.SettlementComponent),
+  },
+  {
     path: "viewings/manage",
     canActivate: [managerViewingGuard],
     loadComponent: () => import("./features/viewing/viewing-management.component").then(m => m.ViewingManagementComponent),

@@ -8,6 +8,9 @@
       <p>Ghi chỉ số, lập hóa đơn và theo dõi công nợ theo kỳ.</p>
     }
   </header>
+  @if (currentRole() === 'OWNER') {
+    <p><a href="/owner/settlements">Quyết toán trả phòng</a></p>
+  }
   <app-debt-summary [refresh]="debtRefresh()" />
 
   <nav class="tabs" aria-label="Chức năng Billing">
