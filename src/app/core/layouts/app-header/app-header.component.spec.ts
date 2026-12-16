@@ -118,7 +118,7 @@ describe("AppHeaderComponent", () => {
     root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
     fixture.detectChanges();
     expect(visible("#rp-account-menu").sort()).toEqual(
-      allowed.filter((path) => path !== "/tenant/invoices").sort(),
+      [...allowed].sort(),
     );
   });
 

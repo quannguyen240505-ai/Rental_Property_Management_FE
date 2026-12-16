@@ -21,6 +21,7 @@
 }
 .rp-header__inner {
   display: flex;
+  box-sizing: border-box;
   align-items: center;
   justify-content: space-between;
   gap: 22px;
@@ -28,7 +29,7 @@
   max-width: 1532px;
   min-height: var(--rp-header-height);
   margin: 0 auto;
-  padding: 0 clamp(16px, 3.4vw, 50px);
+  padding: 8px clamp(16px, 3.4vw, 50px);
 }
 .rp-header a {
   color: inherit;
@@ -38,7 +39,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
 }
 .rp-header__mark {
@@ -76,9 +77,11 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 4px 8px;
   margin-left: auto;
-  flex: 0 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 .rp-header__desktop-link {
   display: inline-flex;
@@ -233,9 +236,24 @@
   outline: 3px solid var(--rp-focus-ring);
   outline-offset: 3px;
 }
+@media (max-width: 1024px) {
+  .rp-header__desktop-link:not(.rp-header__guest-link),
+  .rp-header__account-label,
+  .rp-header__divider {
+    display: none;
+  }
+
+  .rp-header__nav {
+    gap: 8px;
+  }
+}
+
 @media (max-width: 600px) {
   .rp-header__inner {
     gap: 8px;
+  }
+  .rp-header__brand {
+    flex: 0 1 auto;
   }
   .rp-header__brand-text strong {
     font-size: 16px;
@@ -255,7 +273,7 @@
   .rp-header__nav {
     gap: 5px;
   }
-  .rp-header__desktop-link,
+  .rp-header__desktop-link:not(.rp-header__guest-link),
   .rp-header__account-label,
   .rp-header__divider {
     display: none;

@@ -151,7 +151,7 @@
         }
 
         @if (auth.role() === "TENANT") {
-          <a routerLink="/tenant/invoices" (click)="closeMenu()"
+          <a class="rp-header__desktop-link" routerLink="/tenant/invoices" (click)="closeMenu()"
             >Hóa đơn của tôi</a
           >
         }
@@ -297,6 +297,9 @@
                 <a routerLink="/tenant" (click)="closeMenu()">
                   Tổng quan của tôi
                 </a>
+                <a routerLink="/tenant/invoices" (click)="closeMenu()">
+                  Hóa đơn của tôi
+                </a>
               }
 
               @if (auth.role() === "CUSTOMER") {
@@ -327,7 +330,7 @@
           }
         </div>
       } @else {
-        <a class="rp-header__desktop-link" routerLink="/login"> Đăng nhập </a>
+        <a class="rp-header__desktop-link rp-header__guest-link" routerLink="/login"> Đăng nhập </a>
       }
     </nav>
   </div>
