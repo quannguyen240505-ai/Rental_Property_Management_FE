@@ -278,6 +278,20 @@ describe("AppHeaderComponent", () => {
     expect(root.querySelector("#rp-notification-menu")).toBeNull();expect(document.activeElement).toBe(bell);
   });
 
+  it("shows the published pricing notice and its effective date to a tenant", () => {
+    notices.set([{
+      id: "pricing-1", title: "Thay đổi bảng giá dịch vụ",
+      message: "Bảng giá phiên bản 2 thay đổi từ ngày 2027-01-01.", category: "PROPERTY",
+      eventType: "PRICING_POLICY_CHANGED", entityId: "2588a34c-49b3-4dd6-9058-94aff24d0edc",
+      read: false, createdAt: "2026-12-18T10:00:00Z", readAt: null,
+    }]);
+    root.querySelector<HTMLButtonElement>(".rp-header__bell")!.click();
+    fixture.detectChanges();
+    const row = root.querySelector(".rp-notice-item");
+    expect(row?.textContent).toContain("Thay đổi bảng giá dịch vụ");
+    expect(row?.textContent).toContain("2027-01-01");
+  });
+
   it("opens exact authorized viewing only after marking it read", async () => {
     role.set("STAFF");
     const item:UserNotification={id:"n1",title:"Lịch xem",message:"A101",category:"PROPERTY",read:false,createdAt:"2026-12-14T00:00:00Z",readAt:null,eventType:"VIEWING_REQUESTED",entityId:"2588a34c-49b3-4dd6-9058-94aff24d0edc"};
