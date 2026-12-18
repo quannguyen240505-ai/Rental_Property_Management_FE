@@ -1,7 +1,7 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, finalize, of } from 'rxjs';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, finalize, map, of } from 'rxjs';
 import { Viewing, ViewingRoom, VIEWING_LABELS, canCancelViewing, viewingError } from './viewing.model';
 import { ViewingService } from './viewing.service';
 
@@ -12,12 +12,13 @@ import { ViewingService } from './viewing.service';
       <a class="back" routerLink="/rooms">← Tìm phòng</a>
       <div class="heading"><span>RENTAL PROPERTY / TÀI KHOẢN</span><h1>Lịch xem phòng của tôi</h1><p>Theo dõi yêu cầu, lịch đã xác nhận và lịch sử xem phòng. Giờ Việt Nam (UTC+7).</p></div>
       <div class="toolbar"><a class="primary" routerLink="/rooms">Tìm phòng mới</a><button class="secondary" type="button" (click)="load()" [disabled]="loading() || busy() !== null">Tải lại</button></div>
+      @if (selectedViewingId()) { <div class="panel toolbar"><span>Đang mở lịch từ thông báo.</span><a class="secondary" routerLink="/viewings/my">Xem tất cả lịch</a></div> }
       @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
       @if (message()) { <p class="success panel" role="status">{{ message() }}</p> }
       @if (loading()) { <p class="panel" role="status">Đang tải lịch xem...</p> }
       @else if (!error() || items().length) {
         <div class="history">
-          @for (item of items(); track item.id) {
+          @for (item of visible(); track item.id) {
             <article class="panel history-card">
               <div class="history-head"><div><span class="eyebrow">{{ propertyName(item.roomId) }}</span><h2>{{ roomName(item.roomId) }}</h2></div><span class="status" [attr.data-status]="item.status">{{ labels[item.status] }}</span></div>
               <p><strong>Bắt đầu:</strong> {{ displayTime(item.startAt) }}</p><p><strong>Kết thúc:</strong> {{ displayTime(item.endAt) }}</p>
@@ -29,7 +30,7 @@ import { ViewingService } from './viewing.service';
                 } @else { <button class="secondary" (click)="confirmId.set(item.id)" [disabled]="busy() !== null">Hủy lịch xem</button> }
               }
             </article>
-          } @empty { <div class="panel empty"><h2>Bạn chưa có lịch xem phòng</h2><p>Khám phá các phòng đang cho thuê để bắt đầu.</p><a class="primary" routerLink="/rooms">Tìm phòng</a></div> }
+          } @empty { <div class="panel empty"><h2>{{ selectedViewingId() ? "Lịch không tồn tại hoặc không thuộc tài khoản" : "Bạn chưa có lịch xem phòng" }}</h2><p>{{ selectedViewingId() ? "Quay lại danh sách lịch xem của bạn." : "Khám phá các phòng đang cho thuê để bắt đầu." }}</p><a class="primary" routerLink="/rooms">Tìm phòng</a></div> }
         </div>
       }
     </div>
@@ -40,6 +41,9 @@ export class MyViewingsComponent {
   private readonly service = inject(ViewingService);
   private readonly destroyRef = inject(DestroyRef);
   readonly items = signal<Viewing[]>([]);
+  private readonly route = inject(ActivatedRoute, {optional:true});
+  readonly selectedViewingId = toSignal(this.route?.queryParamMap.pipe(map(params => params.get('viewingId'))) ?? of(null), {initialValue:null});
+  readonly visible = computed(() => this.items().filter(item => !this.selectedViewingId() || item.id === this.selectedViewingId()));
   readonly rooms = signal<ViewingRoom[]>([]);
   readonly loading = signal(false);
   readonly error = signal('');

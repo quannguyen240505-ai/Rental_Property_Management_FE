@@ -11,6 +11,9 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
+import { GalleryEditorComponent } from "../gallery/gallery-editor.component";
+import { GalleryViewComponent } from "../gallery/gallery-view.component";
+import { GalleryPhoto, DisplayPhoto, displayPhoto, demoRoomPhotos } from "../gallery/gallery-photo";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { finalize, Subscription } from "rxjs";
 import {
@@ -45,7 +48,7 @@ const emptyForm = (): RoomForm => ({
   selector: "app-room-management",
   standalone: true,
   imports: [
-    FormsModule,
+    FormsModule, GalleryEditorComponent, GalleryViewComponent,
     RouterLink,
     DecimalPipe,
     DatePipe,
@@ -63,6 +66,20 @@ export class RoomManagementComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
   private roomLoadSubscription?: Subscription;
+  readonly photoDraft=signal<GalleryPhoto[]|null>(null);
+  readonly photoBusy=signal(false);
+  readonly failedCovers=signal<ReadonlySet<string>>(new Set());
+  cover(room:RoomItem):DisplayPhoto|undefined {
+    const photo=room.coverPhoto?displayPhoto(room.coverPhoto):demoRoomPhotos(room.id,room.propertyId)[0];
+    return photo&&!this.failedCovers().has(photo.src)?photo:undefined;
+  }
+  failCover(src:string):void{this.failedCovers.update(s=>new Set([...s,src]));}
+  readonly detailPhotos=computed<DisplayPhoto[]>(()=>{
+    const room=this.selected();if(!room)return [];
+    if(room.photos?.length)return room.photos.map(displayPhoto);
+    if(room.coverPhoto)return [displayPhoto(room.coverPhoto)];
+    return demoRoomPhotos(room.id,room.propertyId);
+  });
 
   readonly properties = signal<PropertyItem[]>([]);
   readonly propertyId = signal("");
@@ -141,7 +158,7 @@ export class RoomManagementComponent implements OnInit {
   }
 
   changeProperty(id: string): void {
-    if (!this.properties().some((item) => item.id === id)) return;
+    if (this.saving() || this.photoBusy() || !this.properties().some((item) => item.id === id)) return;
     this.propertyId.set(id);
     this.rooms.set([]);
     this.clearFilters();
@@ -214,9 +231,11 @@ export class RoomManagementComponent implements OnInit {
     this.actionError.set("");
     this.selected.set(null);
     this.form = emptyForm();
+    this.photoDraft.set(null);this.photoBusy.set(false);
     this.panel.set("create");
   }
   openEdit(room: RoomItem): void {
+    this.photoDraft.set(null);this.photoBusy.set(false);
     this.notice.set("");
     this.actionError.set("");
     this.selected.set(room);
@@ -242,22 +261,23 @@ export class RoomManagementComponent implements OnInit {
         finalize(() => this.detailLoading.set(false)),
       )
       .subscribe({
-        next: (item) => this.selected.set(item),
+        next: (item) => {if(this.panel()==="detail"&&this.selected()?.id===room.id)this.selected.set(item);},
         error: (err: HttpErrorResponse) =>
           this.actionError.set(this.describeError(err)),
       });
   }
   closePanel(): void {
-    if (this.saving()) return;
+    if (this.saving() || this.photoBusy()) return;
     this.panel.set(null);
     this.selected.set(null);
     this.actionError.set("");
   }
 
   save(): void {
-    if (this.saving()) return;
+    if (this.saving() || this.photoBusy()) return;
     const request = this.validateForm();
     if (!request) return;
+    const photos=this.photoDraft();if(photos!==null)request.photos=photos;
     const editing = this.panel() === "edit";
     const room = this.selected();
     if (editing && !room) return;

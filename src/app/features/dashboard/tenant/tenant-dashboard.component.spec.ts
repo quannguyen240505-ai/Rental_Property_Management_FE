@@ -4,6 +4,8 @@ import {
   provideHttpClientTesting,
 } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
+import { signal } from "@angular/core";
+import { AuthService } from "../../../core/auth/auth.service";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TenantDashboardComponent } from "./tenant-dashboard.component";
@@ -46,6 +48,8 @@ describe("TenantDashboardComponent", () => {
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        // A routed dashboard represents an authenticated session.
+        { provide: AuthService, useValue: { activeSessionId: signal<number | null>(1) } },
       ],
     });
     http = TestBed.inject(HttpTestingController);

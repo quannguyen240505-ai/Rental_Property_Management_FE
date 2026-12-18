@@ -1,7 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MyViewingsComponent } from './my-viewings.component';
 import { Viewing } from './viewing.model';
@@ -10,9 +11,11 @@ const item: Viewing = { id: 'v1', roomId: 'r1', propertyId: 'p1', customerId: 'c
 
 describe('MyViewingsComponent', () => {
   let component: MyViewingsComponent;
+  const query = new BehaviorSubject(convertToParamMap({}));
   let http: HttpTestingController;
   beforeEach(() => {
-    TestBed.configureTestingModule({ imports: [MyViewingsComponent], providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    query.next(convertToParamMap({}));
+    TestBed.configureTestingModule({ imports: [MyViewingsComponent], providers: [provideRouter([]), {provide:ActivatedRoute,useValue:{queryParamMap:query}}, provideHttpClient(), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController); component = TestBed.createComponent(MyViewingsComponent).componentInstance;
     http.expectOne('/api/viewings/my').flush([item]);
     http.expectOne('/api/public/rooms').flush([{ id: 'r1', title: 'Phòng A101', propertyName: 'Khu A' }]);
@@ -21,6 +24,11 @@ describe('MyViewingsComponent', () => {
   it('shows returned history and uses public room metadata when available', () => {
     expect(component.items()).toEqual([item]); expect(component.roomName('r1')).toBe('Phòng A101');
     expect(component.roomName('unknown')).toContain('unknown');
+  });
+  it('filters only the current account history for an exact viewing link', () => {
+    query.next(convertToParamMap({viewingId:'v1'})); expect(component.visible()).toEqual([item]);
+    query.next(convertToParamMap({viewingId:'foreign'})); expect(component.visible()).toEqual([]);
+    query.next(convertToParamMap({})); expect(component.visible()).toEqual([item]);
   });
   it('requires confirmation and updates only after successful cancellation', () => {
     component.cancel(item); http.expectNone('/api/viewings/v1/cancel');

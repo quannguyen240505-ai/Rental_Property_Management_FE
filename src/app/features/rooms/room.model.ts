@@ -1,4 +1,6 @@
 /** DTOs aligned to Property Service RoomController (Room Hold branch). */
+import type { GalleryPhoto } from "../gallery/gallery-photo";
+
 export type RoomStatus = "AVAILABLE" | "RESERVED_PENDING" | "RESERVED" | "OCCUPIED";
 
 export interface RoomItem {
@@ -14,9 +16,12 @@ export interface RoomItem {
   published: boolean;
   createdAt: string;
   updatedAt: string;
+  coverPhoto?: GalleryPhoto | null;
+  photos?: GalleryPhoto[] | null;
 }
 
 export interface CreateRoomRequest {
+  photos?: GalleryPhoto[];
   propertyId: string;
   code: string;
   title: string;

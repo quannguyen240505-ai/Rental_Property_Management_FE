@@ -22,4 +22,13 @@ export class PropertyService {
   create(data: CreatePropertyRequest) {
     return this.http.post<PropertyItem>(this.baseUrl, data);
   }
+  update(id: string, data: CreatePropertyRequest) {
+    return this.http.put<PropertyItem>(`${this.baseUrl}/${encodeURIComponent(id)}`, data);
+  }
+  assignStaff(propertyId: string, staffId: string) {
+    return this.http.put(`${this.baseUrl}/${encodeURIComponent(propertyId)}/staff/${encodeURIComponent(staffId)}`, {});
+  }
+  revokeStaff(propertyId: string, staffId: string) {
+    return this.http.delete<void>(`${this.baseUrl}/${encodeURIComponent(propertyId)}/staff/${encodeURIComponent(staffId)}`);
+  }
 }

@@ -96,6 +96,18 @@ describe('PublicRoomsComponent', () => {
     expect(component.filtered().map(r => r.id)).toEqual(['1']);
   });
 
+  it('combines property filter with rent and area and resets it',()=>{
+    loadRooms();component.propertyFilter.set('p2');expect(component.filtered().map(r=>r.id)).toEqual(['2']);
+    component.budget.set('2000000');expect(component.filtered()).toEqual([]);component.resetFilters();expect(component.filtered().length).toBe(2);
+  });
+  it('prefers persisted cover and loads the matching full gallery only on detail',()=>{
+    const cover={kind:'ROOM',src:'data:image/jpeg;base64,YQ=='};
+    const uploaded={...rooms[0],coverPhoto:cover};
+    http.expectOne('/api/public/rooms').flush([uploaded,rooms[1]]);fixture.detectChanges();
+    expect(component.roomPhotos(uploaded as any)[0].src).toBe(cover.src);
+    openDetails();http.expectOne('/api/public/rooms/1').flush({...uploaded,photos:[cover,{kind:'BATHROOM',src:'data:image/jpeg;base64,Yg=='}]});fixture.detectChanges();
+    expect(component.roomPhotos(uploaded as any).map(p=>p.label)).toEqual(['Phòng chính / giường','Nhà vệ sinh']);
+  });
   it('filters by maximum rent', () => {
     loadRooms();
     component.budget.set('2000000');

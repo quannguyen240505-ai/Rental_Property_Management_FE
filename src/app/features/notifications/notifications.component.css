@@ -481,3 +481,8 @@ button:focus-visible {
     transition: none !important;
   }
 }
+.message__actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+.message__actions .open-viewing { background:#176754; border-color:#176754; color:#fff; }
+.message__actions .open-viewing:hover:not(:disabled) { background:#105340; }
+.inbox__actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; justify-content:flex-end; }
+@media (max-width:560px) { .inbox__actions { width:100%; justify-content:flex-start; } }

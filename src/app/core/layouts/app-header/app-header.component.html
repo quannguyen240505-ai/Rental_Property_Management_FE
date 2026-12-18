@@ -79,12 +79,13 @@
 
     <div class="rp-header__controls">
       @if (auth.token()) {
-        <a class="rp-header__bell" routerLink="/notifications" [class.is-current]="isActive('/notifications')"
-          [attr.aria-current]="isActive('/notifications') ? 'page' : null" [attr.aria-label]="
+        <div class="rp-header__notification" data-header-menu="notifications">
+        <button type="button" class="rp-header__bell" [class.is-current]="isActive('/notifications') || openMenu() === 'notifications'"
+          [attr.aria-expanded]="openMenu() === 'notifications'" aria-controls="rp-notification-menu" [attr.aria-label]="
               notifications.unreadCount()
                 ? 'Thông báo: ' + notifications.unreadCount() + ' chưa đọc'
                 : 'Thông báo, không có thông báo chưa đọc'
-            " title="Thông báo" (click)="closeMenu()">
+            " title="Thông báo" (click)="toggleNotifications()">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.8"
               stroke-linecap="round" stroke-linejoin="round" />
@@ -95,7 +96,32 @@
               {{ notifications.unreadCount() > 99 ? "99+" : notifications.unreadCount() }}
             </span>
           }
-        </a>
+        </button>
+        @if (openMenu() === 'notifications') {
+          <section id="rp-notification-menu" class="rp-notice-popover" aria-label="Thông báo gần đây">
+            <div class="rp-notice-head">
+              <div><strong>Thông báo</strong><small>{{ notifications.unreadCount() }} chưa đọc</small></div>
+              <div class="rp-notice-actions">
+                <button type="button" class="rp-notice-refresh rp-notice-read-all" [disabled]="noticeLoading() || !!noticeBusy() || notifications.markingAll() || !notifications.unreadCount()" (click)="markAllNoticesRead()" aria-label="Đánh dấu tất cả đã đọc">{{ notifications.markingAll() ? 'Đang lưu...' : 'Đọc tất cả' }}</button>
+                <button type="button" class="rp-notice-refresh" [disabled]="noticeLoading() || !!noticeBusy() || notifications.markingAll()" (click)="refreshNotices()">Làm mới</button>
+              </div>
+            </div>
+            @if (noticeError()) { <p class="rp-notice-error" role="alert">{{ noticeError() }}</p> }
+            @if (noticeLoading()) { <p class="rp-notice-hint" role="status">Đang cập nhật...</p> }
+            <div class="rp-notice-list">
+              @for (item of recentNotices(); track item.id) {
+                <button type="button" class="rp-notice-item" [class.is-unread]="!item.read" [disabled]="!!noticeBusy() || notifications.markingAll()" (click)="openNotice(item)">
+                  <span class="rp-notice-dot" aria-hidden="true"></span>
+                  <span class="rp-notice-text"><strong>{{ item.title }}</strong><span>{{ item.message }}</span><small>{{ item.createdAt | date:'dd/MM/yyyy HH:mm':'+0700' }} · {{ item.read ? 'Đã đọc' : 'Chưa đọc' }}</small></span>
+                </button>
+              } @empty {
+                @if (!noticeLoading() && !noticeError()) { <p class="rp-notice-hint">Chưa có thông báo nào.</p> }
+              }
+            </div>
+            <a class="rp-notice-all" routerLink="/notifications" (click)="closeMenu()">Xem tất cả thông báo</a>
+          </section>
+        }
+        </div>
 
         <span class="rp-header__divider" aria-hidden="true"></span>
 
