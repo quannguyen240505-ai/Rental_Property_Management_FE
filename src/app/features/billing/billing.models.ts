@@ -67,6 +67,10 @@ export interface RentalPeriodKey extends MeterRoom {
 }
 
 export interface RentalPeriodContext {
+  applicableFees: string[] | null;
+  applicableFeesStatus: "UNSPECIFIED" | "CONFIRMED";
+  applicableFeesVersion: number;
+  applicableFeesFingerprint: string | null;
   periodStart: string;
   periodEndExclusive: string;
   billableUntilExclusive: string;

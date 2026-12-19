@@ -2,7 +2,6 @@ import { Injectable, inject } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import {
   Invoice,
-  InvoiceRequest,
   PaymentCollection,
   CollectionVerificationResult,
   InvoiceCashHandover,
@@ -209,7 +208,7 @@ export class BillingService {
     });
   }
 
-  createRentalPeriodDraft(body: RentalPeriodKey & { replacesInvoiceId?: string; applicableFees: string[] }) {
+  createRentalPeriodDraft(body: RentalPeriodKey & { replacesInvoiceId?: string }) {
     return this.http.post<Invoice>("/api/invoices/rental-periods", body);
   }
 
@@ -234,9 +233,6 @@ export class BillingService {
     return this.http.get<MeterReading[]>("/api/meter-readings", {
       params: { roomId, period },
     });
-  }
-  createInvoice(body: InvoiceRequest) {
-    return this.http.post<Invoice>("/api/invoices", body);
   }
   invoice(id: string) {
     return this.http.get<Invoice>(`/api/invoices/${encodeURIComponent(id)}`);

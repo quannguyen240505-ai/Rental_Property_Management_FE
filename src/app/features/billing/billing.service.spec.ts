@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { BillingService } from './billing.service';
-import { InvoiceRequest, MeterReadingRequest } from './billing.models';
+import { MeterReadingRequest } from './billing.models';
 
 describe('BillingService', () => {
   let api: BillingService;
@@ -17,9 +17,13 @@ describe('BillingService', () => {
   it('queries by roomId and period', () => {
     api.readings(id,'2026-11').subscribe();const req=http.expectOne(r=>r.url==='/api/meter-readings');expect(req.request.method).toBe('GET');expect(req.request.params.get('roomId')).toBe(id);expect(req.request.params.get('period')).toBe('2026-11');req.flush([]);
   });
-  it('creates a draft with invoice lines', () => {
-    const body: InvoiceRequest={propertyId:id,roomId:id,contractId:id,tenantUserId:id,billingPeriod:'2026-11',lines:[{lineType:'RENT',description:'Rent',quantity:1,unitPrice:1000000}]};
-    api.createInvoice(body).subscribe();const req=http.expectOne('/api/invoices');expect(req.request.method).toBe('POST');expect(req.request.body).toEqual(body);req.flush({});
+  it('creates a Rental draft without caller fees or monetary lines', () => {
+    const body = { propertyId: id, roomId: id, contractId: id, periodNumber: 1 };
+    api.createRentalPeriodDraft(body).subscribe();
+    const req = http.expectOne('/api/invoices/rental-periods');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(body);
+    req.flush({});
   });
   it('looks up by invoice ID', () => {api.invoice(id).subscribe();const req=http.expectOne(`/api/invoices/${id}`);expect(req.request.method).toBe('GET');req.flush({});});
   it('issues by invoice ID', () => {api.issue(id).subscribe();const req=http.expectOne(`/api/invoices/${id}/issue`);expect(req.request.method).toBe('POST');req.flush({});});
