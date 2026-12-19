@@ -6,6 +6,7 @@ import { BillingComponent } from "./billing.component";
 import { AuthService } from "../../core/auth/auth.service";
 import { BillingService } from "./billing.service";
 import type { Invoice, InvoiceRequest } from "./billing.models";
+import type { ContractSelection } from "../../shared/contract-picker.component";
 import { parseVnd } from "../../shared/vnd-money.directive";
 describe("Billing financial regression", () => {
   const id = "11111111-1111-4111-8111-111111111111";
@@ -85,6 +86,61 @@ describe("Billing financial regression", () => {
     c.issueInvoice();
     expect(c.error()).toContain("Dữ liệu nguồn đã thay đổi");
     expect(c.invoice()?.status).toBe("DRAFT");
+  });
+
+  it("does not carry rental fee codes into a different contract's draft", () => {
+    const otherId = "22222222-2222-4222-8222-222222222222";
+    const selection = (contractId: string, roomId: string): ContractSelection => ({
+      contract: {
+        id: contractId, roomId, tenantProfileId: contractId, status: "ACTIVE",
+        startDate: "2026-02-01", endDate: "2027-02-01", rentAmount: 1800000, depositRequired: 1000000,
+      },
+      room: {
+        id: roomId, propertyId: id, code: roomId, title: "Room", description: null,
+        floorNumber: null, areaM2: null, monthlyRent: 1800000, status: "OCCUPIED",
+        published: true, createdAt: "2026-01-01", updatedAt: "2026-01-01",
+      },
+      tenant: { id: contractId, userId: contractId, fullName: "Tenant", phone: null, email: null },
+    });
+    const context = { periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01" };
+    const draft: Invoice = { ...cancelledInvoice, contractId: otherId, roomId: otherId, billingPeriod: null, rentalPeriodNumber: 1, status: "DRAFT" };
+    api.rentalPeriod.mockReturnValue(of({ context, invoices: [] }));
+    api.createRentalPeriodDraft.mockReturnValue(of(draft));
+
+    c.selectRentalContract(selection(id, id));
+    c.loadRentalPeriod();
+    c.rentalFeeCodes = "INTERNET_WASTE, PARKING";
+
+    c.selectRentalContract(selection(otherId, otherId));
+    c.loadRentalPeriod();
+    c.createRentalDraft();
+
+    expect(api.createRentalPeriodDraft).toHaveBeenCalledWith({
+      contractId: otherId, roomId: otherId, propertyId: id, periodNumber: 1, applicableFees: [],
+    });
+    expect(c.rentalFeeCodes).toBe("");
+  });
+
+  it("does not carry rental fee codes into a different contract's replacement draft", () => {
+    const otherId = "22222222-2222-4222-8222-222222222222";
+    const context = { periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01" };
+    const source: Invoice = { ...cancelledInvoice, contractId: otherId, roomId: otherId, billingPeriod: null, rentalPeriodNumber: 1 };
+    const replacement: Invoice = { ...source, id: "replacement", status: "DRAFT", replacesInvoiceId: source.id };
+    api.rentalPeriod.mockReturnValueOnce(of({ context, invoices: [] }))
+      .mockReturnValueOnce(of({ context, invoices: [source] }));
+    api.createRentalPeriodDraft.mockReturnValue(of(replacement));
+
+    c.rentalPeriod = { contractId: id, roomId: id, propertyId: id, periodNumber: 1 };
+    c.loadRentalPeriod();
+    c.rentalFeeCodes = "INTERNET_WASTE";
+    c.prepareReplacement(source);
+    c.createRentalDraft();
+
+    expect(api.createRentalPeriodDraft).toHaveBeenCalledWith({
+      contractId: otherId, roomId: otherId, propertyId: id, periodNumber: 1,
+      replacesInvoiceId: source.id, applicableFees: [],
+    });
+    expect(c.rentalFeeCodes).toBe("");
   });
 
   it.each(["OWNER", "STAFF"])("shows approval controls only to OWNER in the billing workspace (%s)", (actor) => {
