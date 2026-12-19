@@ -5,16 +5,13 @@ import { vi } from "vitest";
 import { BillingComponent } from "./billing.component";
 import { AuthService } from "../../core/auth/auth.service";
 import { BillingService } from "./billing.service";
-import type { Invoice, InvoiceRequest } from "./billing.models";
+import type { Invoice } from "./billing.models";
 import type { ContractSelection } from "../../shared/contract-picker.component";
-import { parseVnd } from "../../shared/vnd-money.directive";
 describe("Billing financial regression", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   let c: BillingComponent;
   const role = vi.fn(() => "OWNER");
   const api = {
-    createInvoice: vi.fn<(request: InvoiceRequest) => unknown>()
-      .mockReturnValue(of({ id, status: "DRAFT" })),
     issue: vi.fn(),
     rentalPeriod: vi.fn(),
     createRentalPeriodDraft: vi.fn(),
@@ -33,7 +30,6 @@ describe("Billing financial regression", () => {
   beforeEach(() => {
     role.mockReturnValue("OWNER");
     api.partialPaymentApprovals.mockClear();
-    api.createInvoice.mockReset().mockReturnValue(of({ id, status: "DRAFT" }));
     api.list.mockReset();
     api.issue.mockReset();
     api.rentalPeriod.mockReset();
@@ -70,7 +66,7 @@ describe("Billing financial regression", () => {
 
   it("creates a rental-period draft and displays the server's stale source error when issuing", () => {
     const key = { contractId: id, roomId: id, propertyId: id, periodNumber: 2 };
-    const context = { periodStart: "2026-02-28", periodEndExclusive: "2026-03-31", billableUntilExclusive: "2026-03-15" };
+    const context = { periodStart: "2026-02-28", periodEndExclusive: "2026-03-31", billableUntilExclusive: "2026-03-15", applicableFees: [], applicableFeesStatus: "CONFIRMED", applicableFeesVersion: 1, applicableFeesFingerprint: "a".repeat(64) };
     const draft: Invoice = { ...cancelledInvoice, billingPeriod: null, rentalPeriodNumber: 2, status: "DRAFT" };
     api.rentalPeriod.mockReturnValue(of({ context, invoices: [] }));
     api.createRentalPeriodDraft.mockReturnValue(of(draft));
@@ -80,7 +76,7 @@ describe("Billing financial regression", () => {
     c.loadRentalPeriod();
     expect(c.rentalContext()).toEqual(context);
     c.createRentalDraft();
-    expect(api.createRentalPeriodDraft).toHaveBeenCalledWith({ ...key, applicableFees: [] });
+    expect(api.createRentalPeriodDraft).toHaveBeenCalledWith({ ...key });
     expect(c.invoice()).toEqual(draft);
     c.confirmIssue = true;
     c.issueInvoice();
@@ -102,45 +98,46 @@ describe("Billing financial regression", () => {
       },
       tenant: { id: contractId, userId: contractId, fullName: "Tenant", phone: null, email: null },
     });
-    const context = { periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01" };
+    const context = { periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01", applicableFees: [], applicableFeesStatus: "CONFIRMED", applicableFeesVersion: 1, applicableFeesFingerprint: "a".repeat(64) };
     const draft: Invoice = { ...cancelledInvoice, contractId: otherId, roomId: otherId, billingPeriod: null, rentalPeriodNumber: 1, status: "DRAFT" };
-    api.rentalPeriod.mockReturnValue(of({ context, invoices: [] }));
+    api.rentalPeriod.mockReturnValueOnce(of({ context: { ...context, applicableFees: ["INTERNET_WASTE", "PARKING"] }, invoices: [] }))
+      .mockReturnValueOnce(of({ context, invoices: [] }));
     api.createRentalPeriodDraft.mockReturnValue(of(draft));
 
     c.selectRentalContract(selection(id, id));
     c.loadRentalPeriod();
-    c.rentalFeeCodes = "INTERNET_WASTE, PARKING";
+    expect(c.rentalContext()?.applicableFees).toEqual(["INTERNET_WASTE", "PARKING"]);
 
     c.selectRentalContract(selection(otherId, otherId));
     c.loadRentalPeriod();
     c.createRentalDraft();
 
     expect(api.createRentalPeriodDraft).toHaveBeenCalledWith({
-      contractId: otherId, roomId: otherId, propertyId: id, periodNumber: 1, applicableFees: [],
+      contractId: otherId, roomId: otherId, propertyId: id, periodNumber: 1,
     });
-    expect(c.rentalFeeCodes).toBe("");
+    expect(c.rentalContext()?.applicableFees).toEqual([]);
   });
 
   it("does not carry rental fee codes into a different contract's replacement draft", () => {
     const otherId = "22222222-2222-4222-8222-222222222222";
-    const context = { periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01" };
+    const context = { periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01", applicableFees: [], applicableFeesStatus: "CONFIRMED", applicableFeesVersion: 1, applicableFeesFingerprint: "a".repeat(64) };
     const source: Invoice = { ...cancelledInvoice, contractId: otherId, roomId: otherId, billingPeriod: null, rentalPeriodNumber: 1 };
     const replacement: Invoice = { ...source, id: "replacement", status: "DRAFT", replacesInvoiceId: source.id };
-    api.rentalPeriod.mockReturnValueOnce(of({ context, invoices: [] }))
+    api.rentalPeriod.mockReturnValueOnce(of({ context: { ...context, applicableFees: ["INTERNET_WASTE"] }, invoices: [] }))
       .mockReturnValueOnce(of({ context, invoices: [source] }));
     api.createRentalPeriodDraft.mockReturnValue(of(replacement));
 
     c.rentalPeriod = { contractId: id, roomId: id, propertyId: id, periodNumber: 1 };
     c.loadRentalPeriod();
-    c.rentalFeeCodes = "INTERNET_WASTE";
+    expect(c.rentalContext()?.applicableFees).toEqual(["INTERNET_WASTE"]);
     c.prepareReplacement(source);
     c.createRentalDraft();
 
     expect(api.createRentalPeriodDraft).toHaveBeenCalledWith({
       contractId: otherId, roomId: otherId, propertyId: id, periodNumber: 1,
-      replacesInvoiceId: source.id, applicableFees: [],
+      replacesInvoiceId: source.id,
     });
-    expect(c.rentalFeeCodes).toBe("");
+    expect(c.rentalContext()?.applicableFees).toEqual([]);
   });
 
   it.each(["OWNER", "STAFF"])("shows approval controls only to OWNER in the billing workspace (%s)", (actor) => {
@@ -156,57 +153,53 @@ describe("Billing financial regression", () => {
     expect(api.partialPaymentApprovals).toHaveBeenCalledTimes(actor === "OWNER" ? 1 : 0);
   });
 
-  it("creates a linked draft while keeping the cancelled history read-only", () => {
+  it("blocks legacy creation and replacement while preserving cancelled invoice history", () => {
+    c.invoice.set(cancelledInvoice);
+    c.prepareReplacement(cancelledInvoice);
+
+
+    expect(c.invoice()).toEqual(cancelledInvoice);
+  });
+
+  it("displays confirmed fees and blocks unspecified or invalid Rental contexts", () => {
     const fixture = TestBed.createComponent(BillingComponent);
     const component = fixture.componentInstance;
     component.tab = "invoice";
-    component.invoice.set(cancelledInvoice);
-    fixture.detectChanges();
-    const view = fixture.nativeElement as HTMLElement;
-    expect(view.textContent).toContain("Lý do hủy: Sai số tiền");
-    expect(view.textContent).not.toContain("Hủy hóa đơn");
-
-    api.list.mockReturnValue(of([cancelledInvoice]));
-    component.prepareReplacement(cancelledInvoice);
-    component.draft.lines[0].unitPrice = 150;
-    expect(cancelledInvoice.lines[0].unitPrice).toBe(100);
-    fixture.detectChanges();
-    expect(view.textContent).toContain("Lịch sử hóa đơn cùng kỳ");
-    const replacementId = "22222222-2222-4222-8222-222222222222";
-    const replacement: Invoice = {
-      ...cancelledInvoice, id: replacementId, replacesInvoiceId: id, status: "DRAFT",
-      totalAmount: 150, outstandingAmount: 150, cancelledAt: null, cancelledBy: null, cancellationReason: null,
+    const context = {
+      periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01",
+      applicableFees: ["INTERNET_WASTE"], applicableFeesStatus: "CONFIRMED" as const,
+      applicableFeesVersion: 1, applicableFeesFingerprint: "a".repeat(64),
     };
-    api.createInvoice.mockReturnValue(of(replacement));
-    component.createInvoice();
+    component.rentalContext.set(context);
     fixture.detectChanges();
-    expect(api.createInvoice).toHaveBeenCalledWith(expect.objectContaining({
-      replacesInvoiceId: id,
-      billingPeriod: "2026-12",
-      lines: [{ lineType: "RENT", description: "Tiền thuê", quantity: 1, unitPrice: 150 }],
-    }));
-    expect(component.invoice()?.id).toBe(replacementId);
-    expect(view.textContent).toContain("Xem hóa đơn được thay thế");
-    expect(view.textContent).toContain("Hạn thanh toán sẽ có sau khi phát hành.");
+    expect(fixture.nativeElement.textContent).toContain("INTERNET_WASTE");
+    expect(component.rentalFeeError()).toBe("");
+    component.rentalContext.set({ ...context, applicableFees: null, applicableFeesStatus: "UNSPECIFIED",
+      applicableFeesVersion: 0, applicableFeesFingerprint: null });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("OWNER");
+    component.createRentalDraft();
+    expect(api.createRentalPeriodDraft).not.toHaveBeenCalled();
+    component.rentalContext.set({ ...context, applicableFeesVersion: 0 });
+    component.createRentalDraft();
+    expect(api.createRentalPeriodDraft).not.toHaveBeenCalled();
   });
 
-  it("blocks known active invoices and handles a concurrent replacement conflict", () => {
-    c.invoice.set(cancelledInvoice);
-    api.list.mockReturnValue(of([cancelledInvoice, { ...cancelledInvoice, status: "DRAFT", id: "active" }]));
-    c.prepareReplacement(cancelledInvoice);
-    expect(c.draft.replacesInvoiceId).toBeUndefined();
-    expect(c.error()).toContain("Kỳ đã có hóa đơn chưa hủy");
-
-    api.list.mockReturnValue(of([cancelledInvoice]));
-    c.prepareReplacement(cancelledInvoice);
-    api.createInvoice.mockReturnValue(throwError(() => ({ status: 409 })));
-    c.createInvoice();
-    c.createInvoice();
-    expect(api.createInvoice).toHaveBeenCalledTimes(1);
-    expect(c.replacementConflict()).toBe(true);
-    expect(c.invoice()).toBe(cancelledInvoice);
-    expect(c.error()).toContain("Hãy tra cứu lại lịch sử kỳ");
+  it("shows missing pricing errors from Billing", () => {
+    c.rentalPeriod = { contractId: id, roomId: id, propertyId: id, periodNumber: 1 };
+    c.rentalContext.set({
+      periodStart: "2026-02-01", periodEndExclusive: "2026-03-01", billableUntilExclusive: "2026-03-01",
+      applicableFees: ["INTERNET_WASTE"], applicableFeesStatus: "CONFIRMED",
+      applicableFeesVersion: 1, applicableFeesFingerprint: "a".repeat(64),
+    });
+    api.createRentalPeriodDraft.mockReturnValue(throwError(() => ({
+      status: 409, error: { message: "APPLICABLE_FEE_PRICE_MISSING" },
+    })));
+    c.createRentalDraft();
+    expect(c.error()).toContain("Thiếu đơn giá");
+    expect(c.invoice()).toBeNull();
   });
+
   it("shows the backend deadline after issuing and offers no date input", () => {
     const fixture = TestBed.createComponent(BillingComponent);
     const component = fixture.componentInstance;
@@ -217,7 +210,8 @@ describe("Billing financial regression", () => {
       roomId: id,
       contractId: id,
       tenantUserId: id,
-      billingPeriod: "2026-12",
+      billingPeriod: null,
+      rentalPeriodNumber: 2,
       status: "DRAFT",
       issueDate: null,
       dueDate: null,
@@ -245,70 +239,7 @@ describe("Billing financial regression", () => {
     expect(api.issue).toHaveBeenCalledWith(id);
     expect(view.textContent).toContain("Hạn: 09/12/2026");
   });
-  it("calculates screenshot example as 2,550,000 VND and sends the same integer amounts", () => {
-    c.draft = {
-      propertyId: id,
-      roomId: id,
-      contractId: id,
-      tenantUserId: id,
-      billingPeriod: "2026-12",
-      lines: [
-        {
-          lineType: "RENT",
-          description: "Tiền thuê",
-          quantity: 1,
-          unitPrice: parseVnd("1.800.000")!,
-        },
-        {
-          lineType: "ELECTRICITY",
-          description: "Điện",
-          quantity: 150,
-          unitPrice: parseVnd("3.500")!,
-        },
-        {
-          lineType: "WATER",
-          description: "Nước",
-          quantity: 15,
-          unitPrice: parseVnd("15.000")!,
-        },
-      ],
-    };
-    expect(c.previewTotal()).toBe(2550000);
-    c.createInvoice();
-    expect(api.createInvoice.mock.calls[0][0]).not.toHaveProperty("dueDate");
-    expect(api.createInvoice).toHaveBeenCalledWith(
-      expect.objectContaining({
-        lines: expect.arrayContaining([
-          expect.objectContaining({ unitPrice: 3500 }),
-          expect.objectContaining({ unitPrice: 15000 }),
-        ]),
-      }),
-    );
-  });
-  it("does not show a misleading preview or submit fractional VND", () => {
-    c.draft.lines = [
-      { lineType: "RENT", description: "Rent", quantity: 1, unitPrice: 1.8 },
-    ];
-    expect(c.previewTotal()).toBeNull();
-    c.createInvoice();
-    expect(api.createInvoice).not.toHaveBeenCalled();
-  });
-  it("rejects fractional-dong products and overflow instead of rounding", () => {
-    c.draft.lines = [
-      { lineType: "OTHER", description: "Fee", quantity: 0.333, unitPrice: 1 },
-    ];
-    expect(c.previewTotal()).toBeNull();
-    c.draft.lines = [
-      {
-        lineType: "OTHER",
-        description: "Fee",
-        quantity: 2,
-        unitPrice: Number.MAX_SAFE_INTEGER,
-      },
-    ];
-    expect(c.previewTotal()).toBeNull();
-  });
-  it("uses tenant user ID, not tenant profile ID, from the selected contract", () => {
+  it("keeps historical lookup scoped to the selected contract", () => {
     c.selectContract({
       contract: {
         id,
@@ -329,7 +260,11 @@ describe("Billing financial regression", () => {
         email: null,
       },
     });
-    expect(c.draft.tenantUserId).toBe("actual-user");
-    expect(c.draft.lines[0].unitPrice).toBe(1800000);
+    expect(c.historicalFilter.contractId).toBe(id);
+    expect(c.historicalFilter.roomId).toBe(id);
+    api.list.mockReturnValue(of([cancelledInvoice]));
+    c.findInvoices();
+    expect(api.list).toHaveBeenCalledWith(id, c.historicalFilter.billingPeriod);
+    expect(c.invoice()).toEqual(cancelledInvoice);
   });
 });

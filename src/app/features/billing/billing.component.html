@@ -161,13 +161,6 @@
                     @if (r.evidenceUrl; as evidence) {
                       <app-meter-evidence [evidenceUrl]="evidence" />
                     }
-                    <button
-                      type="button"
-                      [disabled]="busy()"
-                      (click)="useReading(r)"
-                    >
-                      Đưa vào hóa đơn
-                    </button>
                   </td>
                 </tr>
               }
@@ -201,6 +194,11 @@
       @if (rentalContext(); as context) {
         <p>Đo chỉ số lúc 00:00 ngày {{ context.periodStart | date: "dd/MM/yyyy" : "+0700" }}
           và 00:00 ngày {{ context.billableUntilExclusive | date: "dd/MM/yyyy" : "+0700" }} (giờ Việt Nam).</p>
+        @if (rentalFeeError(); as feeError) {
+          <p>{{ feeError }}</p>
+        } @else {
+          <p>Phí áp dụng: {{ context.applicableFees?.length ? context.applicableFees?.join(", ") : "Không áp dụng phụ phí" }}</p>
+        }
         @for (row of rentalInvoices(); track row.id) {
           <button type="button" [disabled]="busy()" (click)="lookupInvoice(row.id)">
             {{ labels[row.status] }} · {{ money(row.totalAmount) }} đ · {{ row.id }}
@@ -212,10 +210,7 @@
             <button type="button" [disabled]="busy()" (click)="rentalReplacement.set(null)">Thoát lập bản thay thế</button>
           }
           <div class="actions">
-            <label>Mã phụ phí áp dụng (nếu có, cách nhau bằng dấu phẩy)
-              <input [(ngModel)]="rentalFeeCodes" [disabled]="busy()" />
-            </label>
-            <button type="button" class="primary" [disabled]="busy()" (click)="createRentalDraft()">
+            <button type="button" class="primary" [disabled]="busy() || !!rentalFeeError()" (click)="createRentalDraft()">
               {{ rentalReplacement() ? "Tạo bản nháp thay thế" : "Lập hóa đơn kỳ thuê" }}
             </button>
           </div>
@@ -225,9 +220,9 @@
     @if (isStaff()) {
       <section class="panel">
         <h2>Hóa đơn theo phòng</h2>
-        <app-room-picker [propertyId]="draft.propertyId" [roomId]="draft.roomId" [disabled]="busy()" (selection)="selectRoom($event)" />
-        <label>Kỳ hóa đơn <input type="month" [(ngModel)]="draft.billingPeriod" /></label>
-        <button type="button" [disabled]="busy() || !draft.roomId" (click)="findRoomInvoices()">Tra cứu</button>
+        <app-room-picker [propertyId]="historicalFilter.propertyId" [roomId]="historicalFilter.roomId" [disabled]="busy()" (selection)="selectRoom($event)" />
+        <label>Kỳ hóa đơn <input type="month" [(ngModel)]="historicalFilter.billingPeriod" /></label>
+        <button type="button" [disabled]="busy() || !historicalFilter.roomId" (click)="findRoomInvoices()">Tra cứu</button>
         @for (row of roomInvoices(); track row.id) {
           <button type="button" [disabled]="busy()" (click)="lookupInvoice(row.id)">
             {{ labels[row.status] }} · {{ money(row.totalAmount) }} đ · {{ row.id }}
@@ -236,131 +231,19 @@
       </section>
     } @else {
       <section class="panel">
-        <h2>{{ draft.replacesInvoiceId ? "Tạo bản nháp thay thế" : "Tạo hóa đơn nháp" }}</h2>
-        @if (draft.replacesInvoiceId) {
-          <p>Thay thế bản nháp đã hủy {{ draft.replacesInvoiceId }} · Kỳ {{ draft.billingPeriod }}</p>
-          <button type="button" [disabled]="busy()" (click)="exitReplacement()">Thoát lập bản thay thế</button>
-        } @else {
-        <p>
-          Chọn hợp đồng đang hoạt động. Phòng, người thuê và tiền thuê được lấy từ
-          dữ liệu thực tế.
-        </p>
-        }
-        <form #invoiceForm="ngForm" (ngSubmit)="createInvoice()">
-          <fieldset [disabled]="busy()">
-            @if (!draft.replacesInvoiceId) {
-            <div class="fields">
-              <app-contract-picker
-                [roomId]="draft.roomId"
-                [value]="draft.contractId"
-                [disabled]="busy()"
-                [activeOnly]="true"
-                (selection)="selectContract($event)"
-              ></app-contract-picker>
-              <p>
-                Người thuê:
-                <strong>{{ tenantName || "Chọn hợp đồng để tự điền" }}</strong>
-              </p>
-              <label
-                >Kỳ hóa đơn<input
-                  type="month"
-                  name="period"
-                  [(ngModel)]="draft.billingPeriod"
-                  (ngModelChange)="invoiceHistory.set([])"
-                  required
-              /></label>
-            </div>
-            }
-            <p>Hạn thanh toán được xác định khi phát hành hóa đơn.</p>
-            <h3>Khoản thu</h3>
-            @for (line of draft.lines; track line; let i = $index) {
-              <div class="line">
-                <label
-                  >Loại<select [name]="'type' + i" [(ngModel)]="line.lineType">
-                    <option value="RENT">Tiền thuê</option>
-                    <option value="ELECTRICITY">Điện</option>
-                    <option value="WATER">Nước</option>
-                    <option value="SERVICE_FEE">Phí dịch vụ</option>
-                    <option value="OTHER">Khác</option>
-                  </select></label
-                >
-                <label
-                  >Nội dung<input
-                    [name]="'desc' + i"
-                    [(ngModel)]="line.description"
-                    maxlength="255"
-                    required
-                /></label>
-                <label
-                  >Số lượng<input
-                    type="number"
-                    min="0"
-                    step="0.001"
-                    [name]="'quantity' + i"
-                    [(ngModel)]="line.quantity"
-                    required
-                /></label>
-                <label
-                  >Đơn giá (đ)<input
-                    type="text"
-                    inputmode="numeric"
-                    vndMoney
-                    [name]="'price' + i"
-                    [(ngModel)]="line.unitPrice"
-                    required
-                /></label>
-                <button
-                  type="button"
-                  [disabled]="draft.lines.length === 1"
-                  (click)="removeLine(i)"
-                >
-                  Xóa
-                </button>
-              </div>
-            }
-            <div class="actions">
-              <button
-                type="button"
-                [disabled]="draft.lines.length >= 100"
-                (click)="addLine()"
-              >
-                + Thêm khoản thu</button
-              ><strong
-                >Tạm tính:
-                {{
-                  previewTotal() === null
-                    ? "Kiểm tra đơn giá / số lượng"
-                    : money(previewTotal()!) + " đ"
-                }}</strong
-              ><small
-                >VND: nhập 1800000 hoặc 1.800.000. Không nhập số thập phân.</small
-              ><button
-                class="primary"
-                type="submit"
-                [disabled]="
-                  invoiceForm.invalid ||
-                  busy() ||
-                  hasActiveInvoiceForDraft() ||
-                  (draft.replacesInvoiceId && replacementConflict()) ||
-                  !draft.contractId ||
-                  !draft.tenantUserId ||
-                  previewTotal() === null
-                "
-              >
-                {{ draft.replacesInvoiceId ? "Tạo bản thay thế" : "Tạo hóa đơn nháp" }}
-              </button>
-            </div>
-          </fieldset>
-        </form>
+        <h2>Tra cứu hóa đơn theo tháng</h2>
+        <app-contract-picker [value]="historicalFilter.contractId" [disabled]="busy()"
+          (selection)="selectContract($event)" />
+        <label>Kỳ hóa đơn <input type="month" [(ngModel)]="historicalFilter.billingPeriod" /></label>
       </section>
     }
     <section class="panel">
       <h2>Tra cứu hóa đơn</h2>
       @if (!isStaff()) {
-      <p>Chọn hợp đồng và kỳ hóa đơn ở trên để xem hóa đơn đã tạo.</p>
+      <p>Chọn hợp đồng và tháng để xem hóa đơn lịch sử.</p>
       <button
         type="button"
-        [disabled]="busy() || !draft.contractId"
+        [disabled]="busy() || !historicalFilter.contractId"
         (click)="findInvoices()"
       >
         Tra cứu hóa đơn theo hợp đồng và kỳ
@@ -401,7 +284,7 @@
           <p>Lý do hủy: {{ inv.cancellationReason }}</p>
           <p>Người hủy: {{ inv.cancelledBy }}</p>
         }
-        @if (!isStaff() && inv.status === "CANCELLED" && !inv.issueDate && inv.paidAmount === 0) {
+        @if (!isStaff() && inv.rentalPeriodNumber && inv.status === "CANCELLED" && !inv.issueDate && inv.paidAmount === 0) {
           <button type="button" [disabled]="busy()" (click)="prepareReplacement(inv)">Lập bản nháp thay thế</button>
         }
         <div class="totals">
@@ -467,6 +350,7 @@
           />
         }
         @if (!isStaff() && inv.status === "DRAFT") {
+          @if (inv.rentalPeriodNumber) {
           <div class="actions">
             <label class="check"
               ><input
@@ -484,6 +368,9 @@
               Phát hành
             </button>
           </div>
+          } @else {
+            <p>Bản nháp theo tháng cũ cần được hủy trước khi lập hóa đơn theo kỳ thuê.</p>
+          }
           <div class="actions">
             <label>
               Lý do hủy
