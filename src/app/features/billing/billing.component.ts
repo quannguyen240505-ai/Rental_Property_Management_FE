@@ -529,6 +529,7 @@ export class BillingComponent {
     this.rentalContext.set(null);
     this.rentalInvoices.set([]);
     this.rentalReplacement.set(null);
+    this.rentalFeeCodes = "";
   }
 
   loadRentalPeriod() {
@@ -562,6 +563,7 @@ export class BillingComponent {
         if (this.replacementUnavailable(invoices, source.id)) {
           return this.fail("Kỳ đã có hóa đơn chưa hủy hoặc bản nháp này đã được thay thế.");
         }
+        this.resetRentalContext();
         this.rentalPeriod = key;
         this.rentalContext.set(context);
         this.rentalInvoices.set(invoices);
