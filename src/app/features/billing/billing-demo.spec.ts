@@ -180,6 +180,15 @@ describe("Billing financial regression", () => {
     expect(fixture.nativeElement.textContent).toContain("OWNER");
     component.createRentalDraft();
     expect(api.createRentalPeriodDraft).not.toHaveBeenCalled();
+    for (const applicableFees of [["1FEE"], ["_FEE"], ["parking"], [" PARKING"], ["A".repeat(65)],
+        ["PARKING", "PARKING"], Array.from({ length: 101 }, (_, i) => "FEE_" + i)]) {
+      component.rentalContext.set({ ...context, applicableFees });
+      expect(component.rentalFeeError()).not.toBe("");
+      component.createRentalDraft();
+    }
+    expect(api.createRentalPeriodDraft).not.toHaveBeenCalled();
+    component.rentalContext.set({ ...context, applicableFees: ["A".repeat(64)] });
+    expect(component.rentalFeeError()).toBe("");
     component.rentalContext.set({ ...context, applicableFeesVersion: 0 });
     component.createRentalDraft();
     expect(api.createRentalPeriodDraft).not.toHaveBeenCalled();

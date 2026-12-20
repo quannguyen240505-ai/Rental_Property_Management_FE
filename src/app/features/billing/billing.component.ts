@@ -395,7 +395,9 @@ export class BillingComponent {
     if (context?.applicableFeesStatus !== "CONFIRMED" || !Array.isArray(context.applicableFees)
         || !Number.isSafeInteger(context.applicableFeesVersion) || context.applicableFeesVersion < 1
         || !/^[a-f0-9]{64}$/.test(context.applicableFeesFingerprint ?? "")
-        || context.applicableFees.some(code => !/^[A-Z0-9_]{1,80}$/.test(code))) {
+        || context.applicableFees.length > 100
+        || new Set(context.applicableFees).size !== context.applicableFees.length
+        || context.applicableFees.some(code => typeof code !== "string" || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code))) {
       return "Dữ liệu phí áp dụng từ Rental không hợp lệ.";
     }
     return "";
