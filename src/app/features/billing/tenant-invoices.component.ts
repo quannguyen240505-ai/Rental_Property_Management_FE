@@ -121,6 +121,42 @@ import { formatVnd } from "../../shared/vnd-money.directive";
   </main>`,
   styles: [
     `
+/* FINANCE_V2 */
+:host .invoices {
+    max-width: 1280px;
+}
+
+:host .invoices > h1 {
+    padding: 28px;
+    border-radius: 18px;
+    color: white;
+    background: linear-gradient(120deg,#064e3b,#0f766e);
+}
+
+:host .invoices section {
+    border: 1px solid #dbe5e4;
+    border-radius: 18px;
+    padding: 24px;
+    background: white;
+    box-shadow: 0 6px 24px #0f172a08;
+}
+
+:host .invoices th {
+    background: #ecfdf5;
+    color: #065f46;
+    font-weight: 700;
+}
+
+:host .invoices td {
+    padding: 15px 12px;
+}
+
+:host .invoices button {
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-weight: 600;
+}
+
       .invoices {
         max-width: 1150px;
         margin: 32px auto;

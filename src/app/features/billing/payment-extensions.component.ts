@@ -10,6 +10,184 @@ import { BillingService } from "./billing.service";
 @Component({
   selector: "app-payment-extensions",
   imports: [DatePipe, FormsModule],
+  styles: [`
+    /* FINANCE_V4_EXTENSION */
+
+    :host {
+      display: block;
+      margin-block: 24px;
+      min-width: 0;
+    }
+
+    section {
+      box-sizing: border-box;
+      padding: 24px;
+      border: 1px solid #dbe7e3;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 4px 20px #0f172a08;
+      color: #164e43;
+    }
+
+    h3 {
+      display: inline-block;
+      font-size: 1.15rem;
+      font-weight: 750;
+      margin: 0 16px 18px 0;
+      color: #064e3b;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      margin: 18px 0;
+      border: 1px solid #dbe7e3;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #f5faf8;
+    }
+
+    dt, dd {
+      margin: 0;
+      padding: 15px 18px;
+      border-bottom: 1px solid #dbe7e3;
+    }
+
+    dt {
+      color: #64748b;
+      font-size: .88rem;
+      font-weight: 500;
+    }
+
+    dd {
+      text-align: right;
+      font-weight: 750;
+      color: #065f46;
+      font-variant-numeric: tabular-nums;
+    }
+
+    dt:last-of-type,
+    dd:last-of-type {
+      border-bottom: 0;
+    }
+
+    form {
+      display: grid;
+      gap: 16px;
+      margin-top: 22px;
+      padding: 20px;
+      border-radius: 14px;
+      background: #f8faf9;
+      border: 1px solid #e2e8e5;
+    }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: .9rem;
+      font-weight: 650;
+      color: #334155;
+    }
+
+    input, textarea {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #cbd5d1;
+      border-radius: 10px;
+      background: #fff;
+      color: #164e43;
+      font: inherit;
+      outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+
+    input:focus, textarea:focus {
+      border-color: #0f766e;
+      box-shadow: 0 0 0 3px #0f766e18;
+    }
+
+    textarea {
+      min-height: 100px;
+      resize: vertical;
+    }
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 16px;
+      border: 1px solid #b7d6cc;
+      border-radius: 10px;
+      background: #fff;
+      color: #0f766e;
+      font: inherit;
+      font-size: .88rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: background .2s;
+    }
+
+    button:hover:not(:disabled) {
+      background: #ecfdf5;
+    }
+
+    button[type="submit"] {
+      justify-self: start;
+      background: #0f766e;
+      color: #fff;
+      border-color: #0f766e;
+      padding: 12px 22px;
+    }
+
+    button[type="submit"]:hover:not(:disabled) {
+      background: #115e59;
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    article {
+      margin-top: 12px;
+      padding: 16px;
+      border: 1px solid #dbe7e3;
+      border-radius: 12px;
+      background: #f8faf9;
+    }
+
+    p {
+      line-height: 1.65;
+      overflow-wrap: anywhere;
+    }
+
+    [role="alert"] {
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+
+    @media (max-width: 600px) {
+      section {
+        padding: 16px;
+      }
+
+      dt, dd {
+        padding: 12px;
+      }
+
+      form {
+        padding: 14px;
+      }
+
+      button[type="submit"] {
+        width: 100%;
+      }
+    }
+  `],
   template: `
     <section aria-label="Gia hạn thanh toán">
       <h3>Gia hạn thanh toán</h3>

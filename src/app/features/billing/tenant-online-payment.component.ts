@@ -79,6 +79,65 @@ export function resumeOnlineInvoice(): string | null {
     }
   `,
   styles: [`
+/* FINANCE_V2 */
+:host .checkout {
+    padding: 26px;
+    margin: 24px 0;
+    background: linear-gradient(145deg,#ecfdf5,#fff);
+    border: 1px solid #99d6c5;
+    border-radius: 20px;
+    box-shadow: 0 8px 30px #065f4610;
+}
+
+:host .checkout::before {
+    content: "VietQR | payOS";
+    display: block;
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: #065f46;
+    margin-bottom: 20px;
+}
+
+:host .payment-qr {
+    background: white;
+    border: 1px solid #dbe5e4;
+    padding: 24px;
+    border-radius: 18px;
+    max-width: 340px;
+    margin: 20px auto;
+    box-shadow: 0 8px 24px #0f172a0d;
+}
+
+:host .payment-qr img {
+    display: block;
+    width: 240px;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+}
+
+:host .checkout button,
+:host .checkout a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #0f766e;
+    color: white;
+    border: 0;
+    border-radius: 12px;
+    padding: 14px 22px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+:host .checkout button:disabled {
+    opacity: .5;
+}
+
+:host .checkout p {
+    line-height: 1.6;
+}
+
     .checkout { margin-block: 1rem; }
     .payment-qr {
       display: flex;

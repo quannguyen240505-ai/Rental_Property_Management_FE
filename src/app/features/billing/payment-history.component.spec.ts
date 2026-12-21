@@ -23,6 +23,24 @@ describe("Payment history", () => {
     return fixture;
   }
 
+
+  it.each([
+    ["CASH", "Tiền mặt"],
+    ["BANK_TRANSFER", "Chuyển khoản"],
+    ["PAYMENT_SERVICE", "Thanh toán online"],
+    ["SETTLEMENT_DEPOSIT", "Khấu trừ tiền cọc"],
+    ["SETTLEMENT_ADDITIONAL", "Thanh toán bổ sung khi quyết toán"],
+    [null, "Chưa có thông tin"],
+  ] as const)("renders payment method %s correctly", (method, label) => {
+    const api = vi.fn().mockReturnValue(
+      of([{ ...entry, paymentMethod: method }])
+    );
+    const fixture = setup(api);
+    expect(
+      fixture.nativeElement.querySelector("tbody").textContent
+    ).toContain(label);
+  });
+
   it("renders loading, then reloads for an OWNER after a payment", () => {
     const pending = new Subject<PaymentHistoryEntry[]>();
     const api = vi.fn().mockReturnValueOnce(pending).mockReturnValueOnce(of([entry]));

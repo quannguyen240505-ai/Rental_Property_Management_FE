@@ -30,7 +30,7 @@ export interface DebtSummary {
 export interface PaymentHistoryEntry {
   id: string;
   amount: number;
-  paymentMethod: "CASH" | "BANK_TRANSFER" | null;
+  paymentMethod: "CASH" | "BANK_TRANSFER" | "PAYMENT_SERVICE" | "SETTLEMENT_DEPOSIT" | "SETTLEMENT_ADDITIONAL" | null;
   reference: string | null;
   appliedAt: string;
 }

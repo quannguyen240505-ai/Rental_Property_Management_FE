@@ -44,10 +44,116 @@ import { BillingService, PaymentHistoryEntry } from "./billing.service";
     </section>
   `,
   styles: [`
-    section { margin-block: 1.25rem; }
-    .history-scroll { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: .6rem; border-bottom: 1px solid #d8ebe7; }
+    /* FINANCE_V4_HISTORY */
+
+    :host {
+      display: block;
+      min-width: 0;
+    }
+
+    section {
+      margin-block: 24px;
+      padding: 24px;
+      border: 1px solid #dbe7e3;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 4px 20px #0f172a08;
+    }
+
+    h3 {
+      margin: 0 0 20px;
+      font-size: 1.15rem;
+      font-weight: 750;
+      color: #064e3b;
+    }
+
+    section > p {
+      margin: 0;
+      padding: 32px 20px;
+      text-align: center;
+      line-height: 1.7;
+      border: 1px dashed #cbded6;
+      border-radius: 14px;
+      background: #f5faf8;
+      color: #64748b;
+    }
+
+    .history-scroll {
+      overflow-x: auto;
+      border: 1px solid #dbe7e3;
+      border-radius: 12px;
+    }
+
+    table {
+      width: 100%;
+      min-width: 440px;
+      border-collapse: collapse;
+      font-size: .9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 15px 16px;
+      border-bottom: 1px solid #e2ebe7;
+    }
+
+    th {
+      background: #ecf7f2;
+      color: #065f46;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    td {
+      color: #334155;
+    }
+
+    td:first-child {
+      font-weight: 750;
+      color: #047857;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    tbody tr:hover {
+      background: #f8faf9;
+    }
+
+    button {
+      margin-top: 14px;
+      padding: 10px 18px;
+      border: 1px solid #b7d6cc;
+      border-radius: 10px;
+      background: #fff;
+      color: #0f766e;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #ecfdf5;
+    }
+
+    [role="alert"] {
+      background: #fef2f2;
+      color: #b91c1c;
+      border-color: #fecaca;
+    }
+
+    @media (max-width: 600px) {
+      section {
+        padding: 16px;
+      }
+
+      th, td {
+        padding: 12px;
+      }
+    }
   `],
 })
 export class PaymentHistoryComponent {
@@ -90,6 +196,9 @@ export class PaymentHistoryComponent {
   paymentLabel(method: PaymentHistoryEntry["paymentMethod"]) {
     if (method === "CASH") return "Tiền mặt";
     if (method === "BANK_TRANSFER") return "Chuyển khoản";
+    if (method === "PAYMENT_SERVICE") return "Thanh toán online";
+    if (method === "SETTLEMENT_DEPOSIT") return "Khấu trừ tiền cọc";
+    if (method === "SETTLEMENT_ADDITIONAL") return "Thanh toán bổ sung khi quyết toán";
     return "Chưa có thông tin";
   }
 }
