@@ -32,5 +32,19 @@
     "prettier": "^3.10.1",
     "typescript": "~5.9.2",
     "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "@angular/build": {
+      "vite": "^7.3.8",
+      "semver": "^7.8.6"
+    },
+    "@angular-devkit/build-angular": {
+      "http-proxy-middleware": "^3.0.11",
+      "semver": "^7.8.6",
+      "terser": "^5.51.4"
+    },
+    "@angular/cli": {
+      "semver": "^7.8.6"
+    }
   }
 }
