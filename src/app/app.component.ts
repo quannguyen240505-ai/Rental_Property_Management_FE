@@ -1,16 +1,22 @@
-import { Component, DestroyRef, inject } from "@angular/core";
-import { Router, RouterOutlet, NavigationEnd } from "@angular/router";
+import { Component, DestroyRef, computed, inject, signal } from "@angular/core";
+import {
+  NavigationEnd,
+  PRIMARY_OUTLET,
+  Router,
+  RouterOutlet,
+} from "@angular/router";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { EMPTY, catchError, filter, map, merge, switchMap, timer } from "rxjs";
 
 import { AuthService } from "./core/auth/auth.service";
 import { AppHeaderComponent } from "./core/layouts/app-header/app-header.component";
+import { AiAssistantComponent } from "./features/ai-assistant/ai-assistant.component";
 import { NotificationService } from "./features/notifications/notification.service";
 
 @Component({
   selector: "app-root",
   standalone: true,
-  imports: [RouterOutlet, AppHeaderComponent],
+  imports: [RouterOutlet, AppHeaderComponent, AiAssistantComponent],
   template: `
     @if (showHeader()) {
       <app-header (logoutRequested)="logout()" />
@@ -22,6 +28,9 @@ import { NotificationService } from "./features/notifications/notification.servi
     >
       <router-outlet />
     </main>
+    @for (session of assistantSessions(); track session.id) {
+      <app-ai-assistant [sessionId]="session.id" />
+    }
   `,
   styleUrl: "./app.component.css",
 })
@@ -30,6 +39,7 @@ export class AppComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly notifications = inject(NotificationService);
+  private readonly loggingOut = signal(false);
 
   readonly currentUrl = toSignal(
     this.router.events.pipe(
@@ -38,6 +48,14 @@ export class AppComponent {
     ),
     { initialValue: this.router.url },
   );
+
+  // Key the widget by login so even a direct switch between accounts destroys the old chat.
+  protected readonly assistantSessions = computed(() => {
+    const sessionId = this.auth.activeSessionId();
+    return sessionId === null || this.loggingOut() || this.isLoginPage()
+      ? []
+      : [{ id: sessionId }];
+  });
 
   constructor() {
     // Keep the existing notification polling behavior while the shell is refactored.
@@ -63,13 +81,13 @@ export class AppComponent {
   }
 
   isLoginPage(): boolean {
-    const path = this.currentUrl().split("?")[0];
-    return [
-      "/login",
-      "/register",
-      "/forgot-password",
-      "/reset-password",
-    ].includes(path);
+    const primaryRoute = this.router.parseUrl(this.currentUrl()).root.children[
+      PRIMARY_OUTLET
+    ];
+    const path = primaryRoute?.segments[0]?.path ?? "";
+    return ["login", "register", "forgot-password", "reset-password"].includes(
+      path,
+    );
   }
 
   /** Expanded layout is shared by every private dashboard and notifications. */
@@ -92,6 +110,7 @@ export class AppComponent {
   }
 
   logout(): void {
+    this.loggingOut.set(true);
     this.auth.logoutFromServer().subscribe({
       next: () => this.finishLogout(),
       error: () => this.finishLogout(),
@@ -100,6 +119,7 @@ export class AppComponent {
 
   private finishLogout(): void {
     this.auth.logout();
+    this.loggingOut.set(false);
     this.notifications.clearUnreadCount();
     void this.router.navigateByUrl("/login", { replaceUrl: true });
   }

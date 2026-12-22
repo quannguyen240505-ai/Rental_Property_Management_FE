@@ -1,0 +1,64 @@
+app-ai-markdown {
+  display: block;
+  min-width: 0;
+  line-height: 1.6;
+}
+
+app-ai-markdown .ai-markdown {
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+
+app-ai-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+  color: var(--rp-emerald-950);
+  font-size: 1em;
+  line-height: 1.35;
+}
+
+app-ai-markdown :is(h1, h2) {
+  font-size: 1.12em;
+}
+
+app-ai-markdown :is(p, ul, ol, blockquote, pre, table) {
+  margin: 0;
+}
+
+app-ai-markdown .ai-markdown > * + * {
+  margin-block-start: 0.65em;
+}
+
+app-ai-markdown :is(ul, ol) {
+  padding-inline-start: 1.3em;
+}
+
+app-ai-markdown li + li {
+  margin-block-start: 0.25em;
+}
+
+app-ai-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+
+app-ai-markdown :is(th, td) {
+  min-width: 3em;
+  padding: 0.35em 0.5em;
+  border: 1px solid var(--rp-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+app-ai-markdown th {
+  background: var(--rp-mint-100);
+}
+
+app-ai-markdown blockquote {
+  padding-inline-start: 0.75em;
+  border-inline-start: 2px solid var(--rp-border);
+}
+
+app-ai-markdown pre {
+  white-space: pre-wrap;
+}

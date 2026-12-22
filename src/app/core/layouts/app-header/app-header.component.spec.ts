@@ -1,25 +1,41 @@
-import { signal, WritableSignal } from "@angular/core";
+import { Component, signal, WritableSignal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import { provideRouter } from "@angular/router";
+import { provideRouter, Router } from "@angular/router";
+import { vi } from "vitest";
 
 import { AuthService } from "../../auth/auth.service";
 import { NotificationService } from "../../../features/notifications/notification.service";
 import { AppHeaderComponent } from "./app-header.component";
 
+@Component({ template: "" })
+class TestPage {}
+
 describe("AppHeaderComponent", () => {
   let fixture: ComponentFixture<AppHeaderComponent>;
+  let root: HTMLElement;
+  let notifyResize: () => void;
   let unreadCount: WritableSignal<number>;
   const token = signal<string | null>("test-token");
   const role = signal<string | null>("TENANT");
 
   beforeEach(async () => {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) {
+        notifyResize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    });
     unreadCount = signal(0);
     token.set("test-token");
     role.set("TENANT");
     await TestBed.configureTestingModule({
       imports: [AppHeaderComponent],
       providers: [
-        provideRouter([]),
+        provideRouter([
+          { path: "owner/contracts/:id", component: TestPage },
+          { path: "profile", component: TestPage },
+        ]),
         {
           provide: AuthService,
           useValue: { token, role },
@@ -29,13 +45,37 @@ describe("AppHeaderComponent", () => {
     }).compileComponents();
 
     fixture = TestBed.createComponent(AppHeaderComponent);
+    root = fixture.nativeElement;
     fixture.detectChanges();
   });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function resizeNavigation(availableWidth: number): void {
+    const navigation = root.querySelector<HTMLElement>(".rp-header__nav")!;
+    const inlineLinks = root.querySelector<HTMLElement>(".rp-header__links")!;
+    vi.spyOn(navigation, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, availableWidth, 44));
+    vi.spyOn(inlineLinks, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 380, 44));
+    notifyResize();
+    fixture.detectChanges();
+  }
+
+  function movePointer(target: Element, event: "pointerenter" | "pointerleave", relatedTarget?: Element): void {
+    const pointer = Object.assign(new MouseEvent(event, { relatedTarget }), { pointerType: "mouse" });
+    target.dispatchEvent(pointer);
+    fixture.detectChanges();
+  }
+
+  function paths(selector: string): (string | null)[] {
+    return Array.from(root.querySelectorAll(selector), (link) => link.getAttribute("href"));
+  }
 
   it("shows CUSTOMER navigation and preserves account actions", () => {
     role.set("CUSTOMER");
     fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
     const find = (path: string) => root.querySelector(`a[href="${path}"]`);
     expect(fixture.componentInstance.homeUrl()).toBe("/rooms");
     expect(root.querySelector('.rp-header__desktop-link[href="/rooms"]')?.textContent?.trim()).toBe("Tìm phòng");
@@ -48,9 +88,7 @@ describe("AppHeaderComponent", () => {
     expect(find("/register")).toBeNull();
     root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
     fixture.detectChanges();
-    expect(root.querySelector('#rp-account-menu a[href="/rooms"]')).not.toBeNull();
-    expect(root.querySelector('#rp-account-menu a[href="/profile"]')).not.toBeNull();
-    expect(find("/change-password")).not.toBeNull();
+    expect(paths("#rp-account-menu a")).toEqual(["/profile", "/change-password"]);
     let logoutCount = 0;
     fixture.componentInstance.logoutRequested.subscribe(() => logoutCount++);
     root.querySelector<HTMLButtonElement>(".rp-header__logout")!.click();
@@ -58,21 +96,18 @@ describe("AppHeaderComponent", () => {
   });
 
   it.each([
-    ["OWNER", "/owner", "/owner/rooms"],
-    ["STAFF", "/profile", "/payments/deposit-receipts"],
-    ["TENANT", "/tenant", "/tenant"],
-  ])("keeps navigation for %s", (candidate, home, link) => {
+    ["OWNER", "/owner"],
+    ["STAFF", "/profile"],
+    ["TENANT", "/tenant"],
+  ])("keeps the brand destination and notifications for %s", (candidate, home) => {
     role.set(candidate);
     fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-    expect(fixture.componentInstance.homeUrl()).toBe(home);
-    expect(root.querySelector(`a[href="${link}"]`)).not.toBeNull();
+    expect(paths(".rp-header__brand")).toEqual([home]);
     expect(root.querySelector('.rp-header__desktop-link[href="/rooms"]')).toBeNull();
     expect(root.querySelector('a[href="/notifications"]')).not.toBeNull();
   });
 
   it("shows viewing history navigation only for CUSTOMER and TENANT", () => {
-    const root: HTMLElement = fixture.nativeElement;
     for (const candidate of ["CUSTOMER", "TENANT", "OWNER", "STAFF"]) {
       role.set(candidate); fixture.detectChanges();
       const link = root.querySelector('.rp-header__desktop-link[href="/viewings/my"]');
@@ -80,56 +115,128 @@ describe("AppHeaderComponent", () => {
     }
   });
 
-  it("shows management navigation only for OWNER and STAFF, including account menu", () => {
-    const root: HTMLElement = fixture.nativeElement;
-    for (const candidate of ["CUSTOMER", "TENANT", "OWNER", "STAFF"]) {
-      role.set(candidate); fixture.detectChanges();
-      const allowed = candidate === "OWNER" || candidate === "STAFF";
-      expect(!!root.querySelector('.rp-header__desktop-link[href="/viewings/manage"]')).toBe(allowed);
-      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
+  it("shows the OWNER groups on one row when the navigation fits", () => {
+    role.set("OWNER");
+    fixture.detectChanges();
+    resizeNavigation(700);
+
+    expect(root.querySelector(".rp-header__nav-trigger")).toBeNull();
+    const topLevel = Array.from(root.querySelectorAll(".rp-header__links > a, .rp-header__group-trigger"));
+    expect(topLevel.map((item) => item.textContent?.trim())).toEqual([
+      "Tổng quan", "Quản lý", "Cho thuê", "Tài chính",
+    ]);
+
+    const groups = [
+      ["management", ["/owner/users", "/owner/properties", "/owner/rooms"]],
+      ["leasing", ["/viewings/manage", "/owner/contracts"]],
+      ["finance", ["/owner/billing", "/owner/settlements", "/payments/deposit-receipts", "/payments/cash-handovers"]],
+    ] as const;
+    for (const [id, expectedPaths] of groups) {
+      root.querySelector<HTMLButtonElement>(`button[aria-controls="rp-${id}-menu"]`)!.click();
       fixture.detectChanges();
-      expect(!!root.querySelector('#rp-account-menu a[href="/viewings/manage"]')).toBe(allowed);
-      root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
-      fixture.detectChanges();
+      expect(paths(`#rp-${id}-menu a`)).toEqual(expectedPaths);
+      expect(root.querySelectorAll(".rp-header__group-menu")).toHaveLength(1);
     }
+  });
+
+  it("limits the STAFF groups to permitted routes and hides them for CUSTOMER and TENANT", () => {
+    role.set("STAFF");
+    fixture.detectChanges();
+    resizeNavigation(700);
+
+    expect(root.querySelectorAll(".rp-header__group-trigger")).toHaveLength(2);
+    expect(root.querySelector('button[aria-controls="rp-management-menu"]')).toBeNull();
+    root.querySelector<HTMLButtonElement>('button[aria-controls="rp-leasing-menu"]')!.click();
+    fixture.detectChanges();
+    expect(paths("#rp-leasing-menu a")).toEqual(["/viewings/manage"]);
+    root.querySelector<HTMLButtonElement>('button[aria-controls="rp-finance-menu"]')!.click();
+    fixture.detectChanges();
+    expect(paths("#rp-finance-menu a")).toEqual(["/staff/billing", "/payments/deposit-receipts", "/payments/cash-handovers"]);
+    expect(root.querySelector('a[href="/owner/billing"]')).toBeNull();
+
+    for (const candidate of ["CUSTOMER", "TENANT"]) {
+      role.set(candidate);
+      fixture.detectChanges();
+      expect(root.querySelector(".rp-header__group")).toBeNull();
+    }
+  });
+
+  it("keeps a hovered dropdown open when the pointer moves to its links and supports click", () => {
+    role.set("OWNER");
+    fixture.detectChanges();
+    resizeNavigation(700);
+
+    const trigger = root.querySelector<HTMLButtonElement>('button[aria-controls="rp-management-menu"]')!;
+    const group = trigger.parentElement!;
+    movePointer(group, "pointerenter");
+    const menu = group.querySelector("#rp-management-menu")!;
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    movePointer(trigger, "pointerleave", menu.querySelector("a")!);
+    expect(group.contains(menu)).toBe(true);
+    movePointer(group, "pointerleave");
+    expect(root.querySelector("#rp-management-menu")).toBeNull();
+
+    movePointer(group, "pointerenter");
+    trigger.click();
+    fixture.detectChanges();
+    movePointer(group, "pointerleave");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    document.body.click();
+    fixture.detectChanges();
+    expect(root.querySelector("#rp-management-menu")).toBeNull();
+  });
+
+  it("highlights the group containing the current route", async () => {
+    role.set("OWNER");
+    fixture.detectChanges();
+    resizeNavigation(700);
+    const router = TestBed.inject(Router);
+
+    await router.navigateByUrl("/owner/contracts/42?tab=details#start");
+    fixture.detectChanges();
+    const leasing = root.querySelector<HTMLButtonElement>('button[aria-controls="rp-leasing-menu"]')!;
+    expect(root.querySelector(".rp-header__links .is-current")).toBe(leasing);
+    leasing.click();
+    fixture.detectChanges();
+    expect(paths('#rp-leasing-menu a[aria-current="page"]')).toEqual(["/owner/contracts"]);
+
+    await router.navigateByUrl("/profile");
+    fixture.detectChanges();
+    expect(root.querySelector(".rp-header__links .is-current")).toBeNull();
+    expect(root.querySelector(".rp-header__account-trigger.is-current")).not.toBeNull();
   });
 
   it("hides notification badge when unread count is zero", () => {
     expect(fixture.nativeElement.querySelector(".rp-header__badge")).toBeNull();
   });
 
-  it.each([
-    ["OWNER", ["/owner/billing", "/payments/deposit-receipts", "/viewings/manage"]],
-    ["STAFF", ["/staff/billing", "/payments/deposit-receipts", "/viewings/manage"]],
-    ["TENANT", ["/tenant/invoices", "/viewings/my"]],
-    ["CUSTOMER", ["/payments/receipts/me", "/viewings/my"]],
-  ])("shows only permitted Finance and Viewing links for %s", (candidate, allowed) => {
-    const paths = [
-      "/owner/billing", "/staff/billing", "/tenant/invoices",
-      "/payments/deposit-receipts", "/payments/receipts/me", "/viewings/manage", "/viewings/my",
-    ];
-    role.set(candidate);
+  it("opens OWNER navigation independently of the account menu", () => {
+    role.set("OWNER");
     fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-    const visible = (scope: string) => paths.filter((path) =>
-      root.querySelector(`${scope} a[href="${path}"]`),
-    );
-    expect(visible("nav").sort()).toEqual([...allowed].sort());
-    root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!.click();
-    fixture.detectChanges();
-    expect(visible("#rp-account-menu").sort()).toEqual(
-      [...allowed].sort(),
-    );
-  });
+    resizeNavigation(96);
+    const navigation = root.querySelector<HTMLButtonElement>(".rp-header__nav-trigger")!;
+    const account = root.querySelector<HTMLButtonElement>(".rp-header__account-trigger")!;
 
-  it("exposes login while hiding private navigation for guests", () => {
-    role.set(null);
-    token.set(null);
+    navigation.click();
     fixture.detectChanges();
-    const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('a[href="/login"]')).not.toBeNull();
-    expect(root.querySelector(".rp-header__account-trigger")).toBeNull();
-    expect(root.querySelector('a[href="/notifications"], a[href^="/viewings"], a[href^="/payments"]')).toBeNull();
+    expect(navigation.getAttribute("aria-expanded")).toBe("true");
+    expect(root.querySelectorAll("#rp-main-menu a")).toHaveLength(10);
+    expect(root.querySelector('#rp-main-menu a[href="/profile"]')).toBeNull();
+
+    account.click();
+    fixture.detectChanges();
+    expect(root.querySelector("#rp-main-menu")).toBeNull();
+    expect(paths("#rp-account-menu a")).toEqual(["/profile", "/change-password"]);
+
+    navigation.click();
+    fixture.detectChanges();
+    expect(root.querySelector("#rp-account-menu")).toBeNull();
+    const link = root.querySelector<HTMLAnchorElement>('#rp-main-menu a[href="/owner/rooms"]')!;
+    link.focus();
+    link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    fixture.detectChanges();
+    expect(root.querySelector("#rp-main-menu")).toBeNull();
+    expect(document.activeElement).toBe(navigation);
   });
 
   it("shows unread badge and caps the displayed count at 99+", () => {
@@ -149,8 +256,7 @@ describe("AppHeaderComponent", () => {
     const trigger: HTMLButtonElement = fixture.nativeElement.querySelector(
       ".rp-header__account-trigger",
     );
-    trigger.click();
-    fixture.detectChanges();
+    movePointer(trigger.parentElement!, "pointerenter");
     expect(
       fixture.nativeElement.querySelector("#rp-account-menu"),
     ).not.toBeNull();

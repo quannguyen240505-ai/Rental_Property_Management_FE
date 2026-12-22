@@ -7,7 +7,7 @@ import {
   provideHttpClientTesting
 } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PublicRoomsComponent } from './public-rooms.component';
 import { routes } from '../../routes';
 
@@ -18,6 +18,7 @@ const rooms = [
     code: 'A101',
     title: 'Phòng máy lạnh',
     propertyName: 'Khu Biên Cương',
+    propertyAddress: '22 Biên Cương',
     description: 'Có máy lạnh',
     floorNumber: 1,
     areaM2: 22,
@@ -69,6 +70,18 @@ describe('PublicRoomsComponent', () => {
     http.expectOne('/api/public/rooms').flush(rooms);
   }
 
+  function openDetails() {
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const dialog = root.querySelector<HTMLDialogElement>('#room-details-dialog')!;
+    const show = vi.fn();
+    Object.defineProperty(dialog, 'showModal', {value: show, configurable: true});
+    root.querySelector<HTMLButtonElement>('.room button.detail')!.click();
+    fixture.detectChanges();
+    expect(show).toHaveBeenCalledTimes(1);
+    return dialog;
+  }
+
   it('loads public rooms using GET', () => {
     const request = http.expectOne('/api/public/rooms');
     expect(request.request.method).toBe('GET');
@@ -114,12 +127,44 @@ describe('PublicRoomsComponent', () => {
     expect(component.sort()).toBe('default');
   });
 
-  it('expands and collapses room details', () => {
+  it('opens room details and clears selection when the dialog closes', () => {
     loadRooms();
-    component.toggle('1');
+    const dialog = openDetails();
     expect(component.expanded()).toBe('1');
-    component.toggle('1');
+    dialog.dispatchEvent(new Event('close'));
+    fixture.detectChanges();
     expect(component.expanded()).toBeNull();
+  });
+
+  it('shows address, full description, rent and room facts in the dialog', () => {
+    loadRooms();
+    const dialog = openDetails();
+    const content = dialog.querySelector('.details')?.textContent ?? '';
+    for (const value of ['A101', '22 Biên Cương', 'Có máy lạnh', '22 m²', 'Tiền phòng mỗi tháng', '1.000.000']) {
+      expect(content).toContain(value);
+    }
+    expect(dialog.querySelector('a[href^="tel:"]')).not.toBeNull();
+  });
+
+  it('shows explicit fallbacks instead of inventing missing details', () => {
+    http.expectOne('/api/public/rooms').flush([{...rooms[0], propertyAddress: null, areaM2: null, floorNumber: null, description: null, contactPhone: null}]);
+    const dialog = openDetails();
+    expect(dialog.textContent).toContain('Liên hệ khu trọ để biết địa chỉ');
+    expect(dialog.textContent).toContain('Chưa cập nhật');
+    expect(dialog.textContent).toContain('Chưa có mô tả chi tiết.');
+    expect(dialog.querySelector('a[href^="tel:"]')).toBeNull();
+  });
+
+  it('preserves role-specific booking actions inside the details dialog', () => {
+    loadRooms();
+    const dialog = openDetails();
+    expect(dialog.querySelector('a[href="/login"]')).not.toBeNull();
+    token.set('test-token');
+    for (const candidate of ['CUSTOMER', 'TENANT', 'OWNER', 'STAFF']) {
+      role.set(candidate);
+      fixture.detectChanges();
+      expect(!!dialog.querySelector('a[href="/viewings/new/1"]')).toBe(candidate === 'CUSTOMER' || candidate === 'TENANT');
+    }
   });
 
   it('handles API errors and retries', () => {
@@ -140,7 +185,7 @@ describe('PublicRoomsComponent', () => {
 
   it('shows guest header and authentication links before login', () => {
     loadRooms();
-    component.toggle('1');
+    openDetails();
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     expect(root.querySelector('.topbar')).not.toBeNull();
@@ -152,7 +197,7 @@ describe('PublicRoomsComponent', () => {
 
   it('hides every guest authentication link with an active session', () => {
     loadRooms();
-    component.toggle('1');
+    openDetails();
     token.set('test-token');
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
