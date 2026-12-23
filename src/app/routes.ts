@@ -2,6 +2,7 @@ import {
   customerReceiptGuard,
   paymentGuard,
 } from "./features/payment/payment.guard";
+import { pricingGuard } from "./features/pricing/pricing.guard";
 import { managerViewingGuard } from "./features/viewing/viewing-management.guard";
 import { customerViewingGuard } from "./features/viewing/viewing.guard";
 
@@ -28,6 +29,11 @@ export const routes: Routes = [
     path: "owner/settlements",
     canActivate: [ownerGuard],
     loadComponent: () => import("./features/billing/settlement.component").then(m => m.SettlementComponent),
+  },
+  {
+    path: "pricing",
+    canActivate: [pricingGuard],
+    loadComponent: () => import("./features/pricing/pricing.component").then(m => m.PricingComponent),
   },
   {
     path: "viewings/manage",

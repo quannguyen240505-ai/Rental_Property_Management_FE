@@ -46,7 +46,11 @@ const PAYMENT_LINKS: readonly NavigationLink[] = [
 const STAFF_FINANCE: NavigationGroup = {
   id: "finance",
   label: "Tài chính",
-  links: [{ path: "/staff/billing", label: "Hóa đơn & điện nước" }, ...PAYMENT_LINKS],
+  links: [
+    { path: "/staff/billing", label: "Hóa đơn & điện nước" },
+    { path: "/pricing", label: "Bảng giá khu trọ" },
+    ...PAYMENT_LINKS,
+  ],
 };
 const OWNER_GROUPS: readonly NavigationGroup[] = [
   {
@@ -66,6 +70,7 @@ const OWNER_GROUPS: readonly NavigationGroup[] = [
     ...STAFF_FINANCE,
     links: [
       { path: "/owner/billing", label: "Hóa đơn & điện nước" },
+      { path: "/pricing", label: "Bảng giá khu trọ" },
       { path: "/owner/settlements", label: "Quyết toán trả phòng" },
       ...PAYMENT_LINKS,
     ],

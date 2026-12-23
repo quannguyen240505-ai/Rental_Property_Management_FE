@@ -1,3 +1,4 @@
+import { pricingGuard } from './features/pricing/pricing.guard';
 import { describe, expect, it } from "vitest";
 import { authGuard, guestGuard, ownerGuard, staffBillingGuard, tenantGuard } from "./core/auth/auth.guard";
 import { customerReceiptGuard, paymentGuard } from "./features/payment/payment.guard";
@@ -6,6 +7,11 @@ import { customerViewingGuard } from "./features/viewing/viewing.guard";
 import { routes } from "./routes";
 
 describe("Application routing after foundation refactor", () => {
+  it("protects and lazy-loads the pricing route", () => {
+    const pricing = routes.find(route => route.path === "pricing");
+    expect(pricing?.canActivate).toContain(pricingGuard);
+    expect(pricing?.loadComponent).toBeTypeOf("function");
+  });
   it("giữ URL và guard của hai dashboard", () => {
     const owner = routes.find((route) => route.path === "owner");
     const tenant = routes.find((route) => route.path === "tenant");
@@ -32,6 +38,7 @@ describe("Application routing after foundation refactor", () => {
     ["viewings/new/:roomId", customerViewingGuard],
     ["viewings/my", customerViewingGuard],
     ["owner/billing", ownerGuard],
+    ["owner/settlements", ownerGuard],
     ["staff/billing", staffBillingGuard],
     ["tenant/invoices", tenantGuard],
     ["payments/receipts/me", customerReceiptGuard],

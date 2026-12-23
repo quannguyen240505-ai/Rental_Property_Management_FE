@@ -34,6 +34,8 @@ describe("AppHeaderComponent", () => {
       providers: [
         provideRouter([
           { path: "owner/contracts/:id", component: TestPage },
+          { path: "owner/settlements", component: TestPage },
+          { path: "pricing", component: TestPage },
           { path: "profile", component: TestPage },
         ]),
         {
@@ -129,7 +131,7 @@ describe("AppHeaderComponent", () => {
     const groups = [
       ["management", ["/owner/users", "/owner/properties", "/owner/rooms"]],
       ["leasing", ["/viewings/manage", "/owner/contracts"]],
-      ["finance", ["/owner/billing", "/owner/settlements", "/payments/deposit-receipts", "/payments/cash-handovers"]],
+      ["finance", ["/owner/billing", "/pricing", "/owner/settlements", "/payments/deposit-receipts", "/payments/cash-handovers"]],
     ] as const;
     for (const [id, expectedPaths] of groups) {
       root.querySelector<HTMLButtonElement>(`button[aria-controls="rp-${id}-menu"]`)!.click();
@@ -151,7 +153,7 @@ describe("AppHeaderComponent", () => {
     expect(paths("#rp-leasing-menu a")).toEqual(["/viewings/manage"]);
     root.querySelector<HTMLButtonElement>('button[aria-controls="rp-finance-menu"]')!.click();
     fixture.detectChanges();
-    expect(paths("#rp-finance-menu a")).toEqual(["/staff/billing", "/payments/deposit-receipts", "/payments/cash-handovers"]);
+    expect(paths("#rp-finance-menu a")).toEqual(["/staff/billing", "/pricing", "/payments/deposit-receipts", "/payments/cash-handovers"]);
     expect(root.querySelector('a[href="/owner/billing"]')).toBeNull();
 
     for (const candidate of ["CUSTOMER", "TENANT"]) {
@@ -206,6 +208,24 @@ describe("AppHeaderComponent", () => {
     expect(root.querySelector(".rp-header__account-trigger.is-current")).not.toBeNull();
   });
 
+  it("exposes pricing in compact navigation only for OWNER and STAFF", () => {
+    for (const candidate of ["OWNER", "STAFF", "CUSTOMER", "TENANT"]) {
+      role.set(candidate);
+      fixture.detectChanges();
+      resizeNavigation(96);
+      const trigger = root.querySelector<HTMLButtonElement>(".rp-header__nav-trigger")!;
+      trigger.click();
+      fixture.detectChanges();
+      expect(!!root.querySelector('#rp-main-menu a[href="/pricing"]'))
+        .toBe(candidate === "OWNER" || candidate === "STAFF");
+      trigger.click();
+      fixture.detectChanges();
+    }
+    token.set(null);
+    fixture.detectChanges();
+    expect(root.querySelector('a[href="/pricing"]')).toBeNull();
+  });
+
   it("hides notification badge when unread count is zero", () => {
     expect(fixture.nativeElement.querySelector(".rp-header__badge")).toBeNull();
   });
@@ -220,7 +240,7 @@ describe("AppHeaderComponent", () => {
     navigation.click();
     fixture.detectChanges();
     expect(navigation.getAttribute("aria-expanded")).toBe("true");
-    expect(root.querySelectorAll("#rp-main-menu a")).toHaveLength(10);
+    expect(root.querySelectorAll("#rp-main-menu a")).toHaveLength(11);
     expect(root.querySelector('#rp-main-menu a[href="/profile"]')).toBeNull();
 
     account.click();
@@ -267,4 +287,39 @@ describe("AppHeaderComponent", () => {
     expect(logoutCount).toBe(1);
     expect(fixture.componentInstance.menuOpen()).toBe(false);
   });
+
+  it.each([
+    ["OWNER", ["/owner", "/owner/users", "/owner/properties", "/owner/rooms", "/viewings/manage", "/owner/contracts", "/owner/billing", "/pricing", "/owner/settlements", "/payments/deposit-receipts", "/payments/cash-handovers"]],
+    ["STAFF", ["/viewings/manage", "/staff/billing", "/pricing", "/payments/deposit-receipts", "/payments/cash-handovers"]],
+    ["TENANT", ["/tenant", "/tenant/invoices", "/viewings/my"]],
+    ["CUSTOMER", ["/rooms", "/profile", "/payments/receipts/me", "/viewings/my"]],
+  ] as const)("preserves the complete compact menu without duplicates for %s", (candidate, expected) => {
+    role.set(candidate);
+    fixture.detectChanges();
+    resizeNavigation(96);
+    root.querySelector<HTMLButtonElement>(".rp-header__nav-trigger")!.click();
+    fixture.detectChanges();
+    const actual = paths("#rp-main-menu a");
+    expect(actual).toEqual([...expected]);
+    expect(new Set(actual).size).toBe(actual.length);
+    expect(root.querySelector('a[href="/notifications"]')).not.toBeNull();
+  });
+
+  it.each([
+    ["OWNER", "/pricing?propertyId=qa#rates", "/pricing"],
+    ["STAFF", "/pricing?propertyId=qa#rates", "/pricing"],
+    ["OWNER", "/owner/settlements?checkoutId=qa", "/owner/settlements"],
+  ])("keeps the finance group active for %s at %s", async (candidate, url, currentLink) => {
+    role.set(candidate);
+    fixture.detectChanges();
+    resizeNavigation(700);
+    await TestBed.inject(Router).navigateByUrl(url);
+    fixture.detectChanges();
+    const trigger = root.querySelector<HTMLButtonElement>('button[aria-controls="rp-finance-menu"]')!;
+    expect(trigger.classList.contains("is-current")).toBe(true);
+    trigger.click();
+    fixture.detectChanges();
+    expect(paths('#rp-finance-menu a[aria-current="page"]')).toEqual([currentLink]);
+  });
+
 });
