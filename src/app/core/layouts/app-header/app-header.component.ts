@@ -42,7 +42,7 @@ const STAFF_LEASING: NavigationGroup = {
 const STAFF_FINANCE: NavigationGroup = {
   id: "finance",
   label: "Tài chính",
-  links: [{ path: "/payments/deposit-receipts", label: "Phiếu thu cọc" }],
+  links: [{ path: "/pricing", label: "Bảng giá khu trọ" }, { path: "/payments/deposit-receipts", label: "Phiếu thu cọc" }],
 };
 const OWNER_GROUPS: readonly NavigationGroup[] = [
   {

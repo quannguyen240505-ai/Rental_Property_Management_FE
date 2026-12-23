@@ -129,7 +129,7 @@ describe("AppHeaderComponent", () => {
     const groups = [
       ["management", ["/owner/users", "/owner/properties", "/owner/rooms"]],
       ["leasing", ["/viewings/manage", "/owner/contracts"]],
-      ["finance", ["/owner/billing", "/payments/deposit-receipts"]],
+      ["finance", ["/owner/billing", "/pricing", "/payments/deposit-receipts"]],
     ] as const;
     for (const [id, expectedPaths] of groups) {
       root.querySelector<HTMLButtonElement>(`button[aria-controls="rp-${id}-menu"]`)!.click();
@@ -151,7 +151,7 @@ describe("AppHeaderComponent", () => {
     expect(paths("#rp-leasing-menu a")).toEqual(["/viewings/manage"]);
     root.querySelector<HTMLButtonElement>('button[aria-controls="rp-finance-menu"]')!.click();
     fixture.detectChanges();
-    expect(paths("#rp-finance-menu a")).toEqual(["/payments/deposit-receipts"]);
+    expect(paths("#rp-finance-menu a")).toEqual(["/pricing", "/payments/deposit-receipts"]);
     expect(root.querySelector('a[href="/owner/billing"]')).toBeNull();
 
     for (const candidate of ["CUSTOMER", "TENANT"]) {
@@ -206,6 +206,24 @@ describe("AppHeaderComponent", () => {
     expect(root.querySelector(".rp-header__account-trigger.is-current")).not.toBeNull();
   });
 
+  it("exposes pricing in compact navigation only for OWNER and STAFF", () => {
+    for (const candidate of ["OWNER", "STAFF", "CUSTOMER", "TENANT"]) {
+      role.set(candidate);
+      fixture.detectChanges();
+      resizeNavigation(96);
+      const trigger = root.querySelector<HTMLButtonElement>(".rp-header__nav-trigger")!;
+      trigger.click();
+      fixture.detectChanges();
+      expect(!!root.querySelector('#rp-main-menu a[href="/pricing"]'))
+        .toBe(candidate === "OWNER" || candidate === "STAFF");
+      trigger.click();
+      fixture.detectChanges();
+    }
+    token.set(null);
+    fixture.detectChanges();
+    expect(root.querySelector('a[href="/pricing"]')).toBeNull();
+  });
+
   it("hides notification badge when unread count is zero", () => {
     expect(fixture.nativeElement.querySelector(".rp-header__badge")).toBeNull();
   });
@@ -220,7 +238,7 @@ describe("AppHeaderComponent", () => {
     navigation.click();
     fixture.detectChanges();
     expect(navigation.getAttribute("aria-expanded")).toBe("true");
-    expect(root.querySelectorAll("#rp-main-menu a")).toHaveLength(8);
+    expect(root.querySelectorAll("#rp-main-menu a")).toHaveLength(9);
     expect(root.querySelector('#rp-main-menu a[href="/profile"]')).toBeNull();
 
     account.click();
