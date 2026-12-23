@@ -59,11 +59,12 @@
     >
       @if (!messages().length) {
         <p class="welcome">
-          Xin chào! Tôi có thể giúp bạn tra cứu cách sử dụng Rental.
+          Xin chào! Bạn có thể hỏi về tìm phòng, chi phí thuê hoặc cách xử lý
+          những tình huống thường gặp khi ở trọ.
         </p>
         <p class="suggestion-heading">Câu hỏi gợi ý</p>
         <ul class="suggestions">
-          @for (question of suggestions; track question) {
+          @for (question of suggestions(); track question) {
             <li>
               <button type="button" (click)="sendQuestion(question)">
                 {{ question }}
@@ -88,15 +89,56 @@
               <p class="message-author">
                 {{ message.author === "user" ? "Bạn" : "Trợ lý Rental" }}
               </p>
-              <p class="message-text">{{ message.text }}</p>
+              @if (message.author === "assistant") {
+                <app-ai-markdown class="message-text" [text]="message.text" />
+              } @else {
+                <p class="message-text">{{ message.text }}</p>
+              }
               @if (message.sources.length) {
                 <details class="references">
-                  <summary>Tài liệu tham khảo ({{ message.sources.length }})</summary>
-                  <ul>
-                    @for (source of message.sources; track source.source) {
-                      <li>
-                        <strong>{{ source.title }}</strong>
-                        <small>{{ source.source }}</small>
+                  <summary>
+                    Tài liệu tham khảo ({{ message.sources.length }})
+                  </summary>
+                  <ul class="reference-list">
+                    @for (document of message.sources; track document.source) {
+                      @let downloadStatus = downloads().get(document.source);
+                      <li class="reference">
+                        <div class="reference-header">
+                          <div>
+                            <strong>{{ document.title }}</strong>
+                            <small>{{ document.source }}</small>
+                          </div>
+                          <button
+                            class="source-download"
+                            type="button"
+                            [disabled]="downloadStatus === 'loading'"
+                            (click)="downloadDocument(document.source)"
+                          >
+                            {{
+                              downloadStatus === "loading"
+                                ? "Đang tải…"
+                                : "Tải tệp gốc (.md)"
+                            }}
+                          </button>
+                        </div>
+                        @if (downloadStatus === "error") {
+                          <p class="download-error" role="alert">
+                            Không tải được tài liệu. Hãy thử lại.
+                          </p>
+                        }
+                        <details class="source-preview">
+                          <summary>Xem trước đoạn trích</summary>
+                          <ul
+                            class="excerpt-list"
+                            aria-label="Đoạn trích được trợ lý truy xuất"
+                          >
+                            @for (chunk of document.chunks; track chunk.chunkId) {
+                              <li>
+                                <app-ai-markdown [text]="chunk.content" />
+                              </li>
+                            }
+                          </ul>
+                        </details>
                       </li>
                     }
                   </ul>
@@ -175,8 +217,8 @@
     </form>
 
     <footer class="assistant-footer">
-      AI có thể trả lời sai. Mỗi câu hỏi được xử lý độc lập. Tránh nhập mật
-      khẩu, token, thông tin cá nhân hoặc dữ liệu thanh toán nhạy cảm.
+      AI có thể trả lời sai. Mỗi câu hỏi được xử lý độc lập. Tránh gửi ảnh
+      giấy tờ tùy thân, mật khẩu, mã đăng nhập hoặc thông tin thanh toán.
     </footer>
   </section>
 } @else {

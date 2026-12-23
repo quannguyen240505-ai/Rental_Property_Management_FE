@@ -7,6 +7,7 @@ export interface AiChatSource {
   readonly source: string;
   readonly chunkId: string;
   readonly score: number;
+  readonly content: string;
 }
 
 export interface AiChatResponse {
@@ -14,8 +15,14 @@ export interface AiChatResponse {
   readonly sources: readonly AiChatSource[];
 }
 
+export interface AiChatDocument {
+  readonly title: string;
+  readonly source: string;
+  readonly chunks: AiChatSource[];
+}
+
 export interface AiChatMessage {
   readonly author: "user" | "assistant";
   readonly text: string;
-  readonly sources: readonly AiChatSource[];
+  readonly sources: readonly AiChatDocument[];
 }
