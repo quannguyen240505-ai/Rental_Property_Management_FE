@@ -14,6 +14,7 @@ export interface PromotionIntent {
   reason: string;
   key: string;
   uncertain?: boolean;
+  requiresReconciliation?: boolean;
 }
 
 /** Retain an uncertain operation across dialog close/navigation within the same
@@ -55,6 +56,12 @@ export class TenantPromotionIntents {
   markUncertain(intent: PromotionIntent): void {
     if (this.syncSession() && this.pending.get(intent.targetId)?.key === intent.key) {
       intent.uncertain = true;
+    }
+  }
+
+  requireReconciliation(intent: PromotionIntent): void {
+    if (this.syncSession() && this.pending.get(intent.targetId)?.key === intent.key) {
+      intent.requiresReconciliation = true;
     }
   }
 
