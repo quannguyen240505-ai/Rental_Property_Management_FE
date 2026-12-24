@@ -111,7 +111,7 @@ describe("TenantPromotionComponent", () => {
     replay.flush({ ...user, role: "TENANT" });
   });
 
-  it("fails closed on malformed success and releases only explicit rental denial", () => {
+  it("retains uncertain operation even if a later retry returns explicit denial", () => {
     checked();
     component.submit();
     http.expectOne(roleUrl).flush(user);
@@ -119,8 +119,76 @@ describe("TenantPromotionComponent", () => {
     component.submit();
     http.expectOne(roleUrl).flush({ code: "RENTAL_NOT_ELIGIBLE" },
       { status: 409, statusText: "Conflict" });
+    expect(component.pending()).not.toBeNull();
+    expect(component.retryBlocked()).toBe(true);
+  });
+
+  it("releases a first definitive denial without prior uncertainty", () => {
+    checked();
+    component.submit();
+    http.expectOne(roleUrl).flush({ code: "RENTAL_NOT_ELIGIBLE" },
+      { status: 409, statusText: "Conflict" });
     expect(component.pending()).toBeNull();
     expect(component.checkedContract()).toBeNull();
+  });
+
+  it("requires reconciliation after conflict across dialog recreation and retries only the same operation", () => {
+    checked();
+    component.submit();
+    const first = http.expectOne(roleUrl);
+    const key = first.request.headers.get("Idempotency-Key");
+    first.flush({ code: "IDEMPOTENCY_CONFLICT" }, { status: 409, statusText: "Conflict" });
+    fixture.destroy();
+    mount();
+    expect(component.retryBlocked()).toBe(true);
+    component.submit();
+    http.expectNone(roleUrl);
+    component.reconcile();
+    http.expectOne("/api/users/" + target).flush(user);
+    http.expectOne("/api/users/" + target + "/role-history").flush([]);
+    expect(component.retryBlocked()).toBe(false);
+    expect(component.pending()?.key).toBe(key);
+    component.submit();
+    const retry = http.expectOne(roleUrl);
+    expect(retry.request.headers.get("Idempotency-Key")).toBe(key);
+    retry.flush({ ...user, role: "TENANT" });
+  });
+
+  it("observes TENANT without claiming the specific operation succeeded", () => {
+    const completed = vi.fn();
+    component.completed.subscribe(completed);
+    checked();
+    component.submit();
+    http.expectOne(roleUrl).flush({}, { status: 503, statusText: "Unavailable" });
+    component.reconcile();
+    http.expectOne("/api/users/" + target).flush({ ...user, role: "TENANT" });
+    http.expectOne("/api/users/" + target + "/role-history").flush([]);
+    expect(component.observedAccount()?.role).toBe("TENANT");
+    expect(component.pending()).not.toBeNull();
+    expect(component.retryBlocked()).toBe(true);
+    expect(completed).not.toHaveBeenCalled();
+    component.submit();
+    http.expectNone(roleUrl);
+  });
+
+  it("keeps the key and blocks mutation when reconciliation fails or returns wrong identity", () => {
+    checked();
+    component.submit();
+    http.expectOne(roleUrl).flush({}, { status: 503, statusText: "Unavailable" });
+    const key = component.pending()?.key;
+    component.reconcile();
+    http.expectOne("/api/users/" + target).flush({ ...user, id: profile });
+    http.expectOne("/api/users/" + target + "/role-history").flush([]);
+    expect(component.retryBlocked()).toBe(true);
+    expect(component.observedAccount()).toBeNull();
+    component.reconcile();
+    const history = http.expectOne("/api/users/" + target + "/role-history");
+    http.expectOne("/api/users/" + target).flush(user);
+    history.flush({}, { status: 503, statusText: "Unavailable" });
+    expect(component.pending()?.key).toBe(key);
+    expect(component.retryBlocked()).toBe(true);
+    component.submit();
+    http.expectNone(roleUrl);
   });
 
   it("never submits as non-owner, for locked customer, or after session replacement", () => {
