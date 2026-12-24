@@ -144,6 +144,9 @@ interface PublicRoom {
                 </section>
               }
             }
+            @if(room.coverPhoto && !galleryLoading() && !photos.length){
+              <p class="detail-note" role="status">Không tải được ảnh thực tế của phòng.</p>
+            }
             <div class="detail-hero"><p class="price">{{ money(room.monthlyRent) }} <small>/ tháng</small></p><p>Mã phòng: <strong>{{ room.code }}</strong></p></div>
             <dl class="detail-facts">
               <div><dt>Diện tích</dt><dd>{{ room.areaM2 == null ? 'Chưa cập nhật' : room.areaM2 + ' m²' }}</dd></div>

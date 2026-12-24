@@ -108,6 +108,91 @@ describe('PublicRoomsComponent', () => {
     openDetails();http.expectOne('/api/public/rooms/1').flush({...uploaded,photos:[cover,{kind:'BATHROOM',src:'data:image/jpeg;base64,Yg=='}]});fixture.detectChanges();
     expect(component.roomPhotos(uploaded as any).map(p=>p.label)).toEqual(['Phòng chính / giường','Nhà vệ sinh']);
   });
+  it('prioritizes real photos even for a room with matching demo assets', () => {
+    const cover = {kind:'ROOM', src:'data:image/jpeg;base64,YQ=='};
+    const uploaded = {
+      ...rooms[0],
+      id:'5485b294-83be-4d08-a915-9defa752cca7',
+      propertyId:'af74b2eb-5f10-433c-a7b0-5473ff892c3c',
+      coverPhoto:cover
+    };
+
+    http.expectOne('/api/public/rooms').flush([uploaded]);
+    fixture.detectChanges();
+
+    expect(component.roomPhotos(uploaded as any).map(p => p.src))
+      .toEqual([cover.src]);
+
+    const dialog = openDetails();
+    const second = {
+      kind:'BATHROOM',
+      src:'data:image/jpeg;base64,Yg=='
+    };
+
+    http.expectOne('/api/public/rooms/' + uploaded.id)
+      .flush({...uploaded, photos:[cover,second]});
+    fixture.detectChanges();
+
+    expect(dialog.querySelector('.gallery-main')?.getAttribute('src'))
+      .toBe(cover.src);
+
+    component.markPhotoFailed(cover.src);
+    fixture.detectChanges();
+
+    expect(component.roomPhotos(uploaded as any).map(p => p.src))
+      .toEqual([second.src]);
+
+    expect(dialog.textContent).not.toContain('không phải ảnh chụp thực tế');
+
+    component.markPhotoFailed(second.src);
+    fixture.detectChanges();
+
+    expect(component.roomPhotos(uploaded as any)).toEqual([]);
+    expect(dialog.querySelector('.gallery-main')).toBeNull();
+    expect(dialog.textContent).toContain('Không tải được ảnh thực tế');
+  });
+
+  it('rejects a gallery response belonging to a different property', () => {
+    const cover = {kind:'ROOM', src:'data:image/jpeg;base64,YQ=='};
+    const uploaded = {...rooms[0], coverPhoto:cover};
+
+    http.expectOne('/api/public/rooms').flush([uploaded]);
+    openDetails();
+
+    http.expectOne('/api/public/rooms/1').flush({
+      ...uploaded,
+      propertyId:'different-property',
+      photos:[{kind:'ROOM',src:'data:image/jpeg;base64,Yg=='}]
+    });
+
+    fixture.detectChanges();
+
+    expect(component.galleryError()).toBe(true);
+    expect(component.galleryDetail()).toBeNull();
+    expect(component.roomPhotos(uploaded as any).map(p => p.src))
+      .toEqual([cover.src]);
+  });
+
+  it('preserves the real cover when the gallery endpoint fails', () => {
+    const cover = {kind:'ROOM',src:'data:image/jpeg;base64,YQ=='};
+    const uploaded = {...rooms[0],coverPhoto:cover};
+
+    http.expectOne('/api/public/rooms').flush([uploaded]);
+    openDetails();
+
+    http.expectOne('/api/public/rooms/1').flush(null,{
+      status:503,
+      statusText:'Service Unavailable'
+    });
+
+    fixture.detectChanges();
+
+    expect(component.galleryError()).toBe(true);
+    expect(component.galleryLoading()).toBe(false);
+    expect(component.roomPhotos(uploaded as any).map(p => p.src))
+      .toEqual([cover.src]);
+  });
+
   it('filters by maximum rent', () => {
     loadRooms();
     component.budget.set('2000000');

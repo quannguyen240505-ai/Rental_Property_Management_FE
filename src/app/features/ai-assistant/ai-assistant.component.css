@@ -84,10 +84,10 @@ p {
 .assistant-panel {
   display: flex;
   flex-direction: column;
-  width: 26.5rem;
+  width: 29rem;
   max-width: 100%;
   height: min(
-    38rem,
+    40rem,
     calc(
       var(--assistant-viewport-height, 100dvh) - var(--assistant-top) -
         var(--assistant-bottom)
@@ -236,7 +236,7 @@ p {
 
 .message-content {
   min-width: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--rp-border);
   border-radius: var(--rp-radius-md);
   background: var(--rp-surface);
@@ -254,37 +254,96 @@ p {
   font-weight: 700;
 }
 
-.message-text {
+.message--user .message-text {
   white-space: pre-wrap;
 }
 
 .references {
-  margin-top: 8px;
+  margin-top: 10px;
   border-top: 1px solid var(--rp-border);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .references summary {
-  padding-block: 7px 0;
+  padding-block: 8px;
   color: var(--rp-emerald-900);
   font-weight: 650;
   cursor: pointer;
 }
 
-.references small {
-  color: var(--rp-text-muted);
+.references > summary {
+  padding-block-end: 0;
 }
 
-.references ul {
+.reference-list,
+.excerpt-list {
   display: grid;
-  gap: 4px;
-  margin: 4px 0 0;
-  padding-inline-start: 16px;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.references small {
+.reference {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+}
+
+.reference-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.reference-header small {
   display: block;
-  font-size: inherit;
+  color: var(--rp-text-muted);
+  font-size: 0.75rem;
+}
+
+.source-download {
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+  background: var(--rp-surface);
+  color: var(--rp-emerald-900);
+  font-weight: 600;
+}
+
+.source-download:hover:not(:disabled) {
+  background: var(--rp-mint-100);
+}
+
+.source-download:disabled {
+  color: var(--rp-text-muted);
+  cursor: default;
+}
+
+.download-error {
+  margin-top: 4px;
+  color: var(--rp-danger);
+}
+
+.source-preview summary {
+  padding-block-end: 0;
+}
+
+.excerpt-list > li {
+  min-width: 0;
+  padding: 8px;
+  border-inline-start: 2px solid var(--rp-emerald-600);
+  background: var(--rp-canvas);
+}
+
+@media (pointer: coarse) {
+  .source-download {
+    min-height: 44px;
+  }
 }
 
 .pending {

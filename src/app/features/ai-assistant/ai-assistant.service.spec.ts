@@ -37,6 +37,7 @@ describe("AiAssistantService", () => {
           source: "billing-and-payment.md",
           chunkId: "rental-rag:billing-and-payment:001",
           score: 0.9222,
+          content: "Chủ trọ kiểm tra hóa đơn trước khi phát hành.",
         },
       ],
     };
@@ -47,6 +48,19 @@ describe("AiAssistantService", () => {
     request.flush(response);
 
     await expect(pending).resolves.toEqual(response);
+  });
+
+  it("dùng tên nguồn làm tham số của route tải tệp cố định", async () => {
+    const name = "https://example.invalid/pricing-and-fees.md?key=value&other=1";
+    const pending = firstValueFrom(service.downloadDocument(name));
+    const request = http.expectOne((req) => req.url === "/api/ai/documents");
+    expect(request.request.method).toBe("GET");
+    expect(request.request.params.keys()).toEqual(["name"]);
+    expect(request.request.params.get("name")).toBe(name);
+    expect(request.request.responseType).toBe("blob");
+    const file = new Blob(["# Bảng giá"]);
+    request.flush(file);
+    await expect(pending).resolves.toBe(file);
   });
 
   it("nhận phản hồi với danh sách nguồn rỗng", async () => {
