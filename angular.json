@@ -20,7 +20,7 @@
               { "glob": "**/*", "input": "src/assets/room-demo", "output": "assets/room-demo/" }
             ],
             "styles": [
-              "src/styles.css"
+              "./src/styles.css"
             ],
             "polyfills": [
               "zone.js"

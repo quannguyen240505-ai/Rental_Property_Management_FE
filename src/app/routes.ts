@@ -1,6 +1,9 @@
-import { pricingGuard } from './features/pricing/pricing.guard';
-import { managerViewingGuard } from './features/viewing/viewing-management.guard';
-import { paymentGuard } from "./features/payment/payment.guard";
+import {
+  customerReceiptGuard,
+  paymentGuard,
+} from "./features/payment/payment.guard";
+import { pricingGuard } from "./features/pricing/pricing.guard";
+import { managerViewingGuard } from "./features/viewing/viewing-management.guard";
 import { customerViewingGuard } from "./features/viewing/viewing.guard";
 
 import { Routes } from "@angular/router";
@@ -18,9 +21,15 @@ import {
   guestGuard,
   ownerGuard,
   tenantGuard,
+  staffBillingGuard,
 } from "./core/auth/auth.guard";
 
 export const routes: Routes = [
+  {
+    path: "owner/settlements",
+    canActivate: [ownerGuard],
+    loadComponent: () => import("./features/billing/settlement.component").then(m => m.SettlementComponent),
+  },
   {
     path: "pricing",
     canActivate: [pricingGuard],
@@ -44,8 +53,9 @@ export const routes: Routes = [
   {
     path: "rooms",
     loadComponent: () =>
-      import("./features/public-rooms/public-rooms.component")
-        .then(m => m.PublicRoomsComponent),
+      import("./features/public-rooms/public-rooms.component").then(
+        (m) => m.PublicRoomsComponent,
+      ),
   },
   {
     path: "",
@@ -69,15 +79,47 @@ export const routes: Routes = [
   },
 
   {
+    path: "payments/receipts/me",
+    canActivate: [customerReceiptGuard],
+    loadComponent: () => import("./features/payment/cash-reconciliation.component").then((m) => m.CashReconciliationComponent),
+  },
+  {
+    path: "payments/cash-handovers",
+    canActivate: [paymentGuard],
+    loadComponent: () => import("./features/payment/cash-reconciliation.component").then((m) => m.CashReconciliationComponent),
+  },
+  {
     path: "payments/deposit-receipts",
     canActivate: [paymentGuard],
-    loadComponent: () => import("./features/payment/deposit-receipts.component").then(m => m.DepositReceiptsComponent),
+    loadComponent: () =>
+      import("./features/payment/deposit-receipts.component").then(
+        (m) => m.DepositReceiptsComponent,
+      ),
   },
 
   {
     path: "owner/billing",
     canActivate: [ownerGuard],
-    loadComponent: () => import("./features/billing/billing.component").then(m => m.BillingComponent),
+    loadComponent: () =>
+      import("./features/billing/billing.component").then(
+        (m) => m.BillingComponent,
+      ),
+  },
+
+  {
+    path: "staff/billing",
+    canActivate: [staffBillingGuard],
+    loadComponent: () =>
+      import("./features/billing/billing.component").then((m) => m.BillingComponent),
+  },
+
+  {
+    path: "tenant/invoices",
+    canActivate: [tenantGuard],
+    loadComponent: () =>
+      import("./features/billing/tenant-invoices.component").then(
+        (m) => m.TenantInvoicesComponent,
+      ),
   },
 
   // OWNER DASHBOARD

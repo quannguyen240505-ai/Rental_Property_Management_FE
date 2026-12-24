@@ -184,6 +184,12 @@ describe("AppComponent AI assistant integration", () => {
     expect(app.nativeElement.querySelector(widget)).toBeNull();
     const token = login(role);
     app.detectChanges();
+    const sessionBeforeChat = Object.fromEntries(
+      Object.keys(sessionStorage).map((key) => [key, sessionStorage.getItem(key)]),
+    );
+    expect(sessionBeforeChat).toEqual({
+      accessToken: token, expiresAt: "2099-01-01T00:00:00Z", role, userId: "user-fixture",
+    });
 
     click(app, launcher);
     http.expectNone(chatEndpoint);
@@ -197,7 +203,9 @@ describe("AppComponent AI assistant integration", () => {
     expect(app.nativeElement.querySelector(widget).textContent).toContain("Phản hồi của trợ lý");
     expect(app.nativeElement.querySelector("app-header")).not.toBeNull();
     expect(app.nativeElement.querySelector("main").textContent).toContain("Page");
-    expect(Object.keys(sessionStorage).sort()).toEqual(["accessToken", "expiresAt", "role"]);
+    expect(Object.fromEntries(
+      Object.keys(sessionStorage).map((key) => [key, sessionStorage.getItem(key)]),
+    )).toEqual(sessionBeforeChat);
     expect(localStorage.length).toBe(0);
   });
 
