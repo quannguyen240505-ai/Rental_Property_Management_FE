@@ -3,7 +3,7 @@ import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { Component, ChangeDetectionStrategy, DestroyRef, OnInit, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { finalize, switchMap, throwError } from "rxjs";
+import { finalize, of, switchMap, throwError } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
 import { TENANT_ROLE_PROMOTION_ENABLED } from "../../../core/config/tenant-role.config";
 import { RentalService } from "../../rental/rental.service";
@@ -93,7 +93,7 @@ export class TenantPromotionComponent implements OnInit {
           if (!profile || profile.id !== contract.tenantProfileId || profile.userId !== target) {
             return throwError(() => new Error("IDENTITY"));
           }
-          return [contract];
+          return of(contract);
         }));
       }),
       takeUntilDestroyed(this.destroy),
@@ -150,6 +150,7 @@ export class TenantPromotionComponent implements OnInit {
         }
         this.intents.complete(intent);
         this.pending.set(null);
+        this.setBusy(false);
         this.completed.emit(account);
       },
       error: (err: HttpErrorResponse) => {
