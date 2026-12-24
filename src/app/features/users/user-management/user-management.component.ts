@@ -11,6 +11,8 @@ import {
 import { FormsModule } from "@angular/forms";
 import { finalize } from "rxjs";
 import { UserManagementService } from "./user-management.service";
+import { TENANT_ROLE_PROMOTION_ENABLED } from "../../../core/config/tenant-role.config";
+import { TenantPromotionComponent } from "./tenant-promotion.component";
 import {
   UiBadgeComponent,
   UiPaginationComponent,
@@ -27,7 +29,7 @@ import {
 } from "../../../shared/utils/list-query";
 import { UserAccount, UserRole, UserStatus } from "./user-management.model";
 
-type Panel = "create" | "edit" | "status" | "role" | "history" | null;
+type Panel = "create" | "edit" | "status" | "role" | "promotion" | "history" | null;
 interface EditableFields {
   fullName: string;
   email: string;
@@ -61,6 +63,7 @@ const emptyEdit = (): EditableFields => ({
     UiPaginationComponent,
     UiSearchInputComponent,
     UiFilterSelectComponent,
+    TenantPromotionComponent,
   ],
   templateUrl: "./user-management.component.html",
   styleUrl: "./user-management.component.css",
@@ -68,6 +71,7 @@ const emptyEdit = (): EditableFields => ({
 })
 export class UserManagementComponent implements OnInit {
   private readonly api = inject(UserManagementService);
+  readonly tenantPromotionEnabled = inject(TENANT_ROLE_PROMOTION_ENABLED);
 
   readonly users = signal<UserAccount[]>([]);
   readonly loading = signal(false);
@@ -221,6 +225,22 @@ export class UserManagementComponent implements OnInit {
     this.selected.set(user);
     this.roleReason = "";
     this.panel.set("role");
+  }
+
+  openPromotion(user: UserAccount): void {
+    if (!this.tenantPromotionEnabled || user.role !== "CUSTOMER" ||
+        user.status !== "ACTIVE" || this.saving()) return;
+    this.clearMessages();
+    this.selected.set(user);
+    this.panel.set("promotion");
+  }
+
+  promotionCompleted(account: UserAccount): void {
+    this.users.update(items => items.map(item => item.id === account.id ? account : item));
+    this.panel.set(null);
+    this.selected.set(null);
+    this.success.set("Đã cấp vai trò TENANT. Người dùng cần đăng nhập lại để nhận quyền mới.");
+    this.load();
   }
 
   openHistory(user: UserAccount): void {
