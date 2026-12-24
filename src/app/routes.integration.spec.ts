@@ -18,7 +18,7 @@ const access = [
   { url: "/tenant/invoices?paymentReturn=1", roles: ["TENANT"] },
   { url: "/payments/deposit-receipts", roles: ["OWNER", "STAFF"] },
   { url: "/payments/cash-handovers", roles: ["OWNER", "STAFF"] },
-  { url: "/payments/receipts/me", roles: ["CUSTOMER"] },
+  { url: "/payments/receipts/me", roles: ["CUSTOMER", "TENANT"] },
   { url: "/viewings/manage", roles: ["OWNER", "STAFF"], viewing: true },
   { url: "/viewings/new/room-qa", roles: ["CUSTOMER", "TENANT"], viewing: true },
   { url: "/viewings/my", roles: ["CUSTOMER", "TENANT"], viewing: true },

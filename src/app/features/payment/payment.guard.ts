@@ -12,5 +12,5 @@ export const customerReceiptGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
   if (!auth.isAuthenticated()) return router.createUrlTree(['/login']);
-  return auth.role() === 'CUSTOMER' ? true : router.createUrlTree(['/profile']);
+  return ['CUSTOMER', 'TENANT'].includes(auth.role() ?? '') ? true : router.createUrlTree(['/profile']);
 };

@@ -291,7 +291,7 @@ describe("AppHeaderComponent", () => {
   it.each([
     ["OWNER", ["/owner", "/owner/users", "/owner/properties", "/owner/rooms", "/viewings/manage", "/owner/contracts", "/owner/billing", "/pricing", "/owner/settlements", "/payments/deposit-receipts", "/payments/cash-handovers"]],
     ["STAFF", ["/viewings/manage", "/staff/billing", "/pricing", "/payments/deposit-receipts", "/payments/cash-handovers"]],
-    ["TENANT", ["/tenant", "/tenant/invoices", "/viewings/my"]],
+    ["TENANT", ["/tenant", "/tenant/invoices", "/payments/receipts/me", "/viewings/my"]],
     ["CUSTOMER", ["/rooms", "/profile", "/payments/receipts/me", "/viewings/my"]],
   ] as const)("preserves the complete compact menu without duplicates for %s", (candidate, expected) => {
     role.set(candidate);

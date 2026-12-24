@@ -1,5 +1,5 @@
 import { DatePipe } from "@angular/common";
-import { Component, DestroyRef, inject, signal } from "@angular/core";
+import { Component, DestroyRef, computed, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { forkJoin, Observable } from "rxjs";
@@ -14,7 +14,7 @@ import { CashHandover, CashItem, CustomerReceipt, PaymentService, ReceiptAudit }
   template: `
     <main class="payment-page">
       <header class="page-heading">
-        @if (role() === "CUSTOMER") {
+        @if (personalReceipts()) {
           <h1>Biên nhận tiền cọc</h1>
         } @else {
           <h1>Bàn giao tiền cọc</h1>
@@ -24,14 +24,14 @@ import { CashHandover, CashItem, CustomerReceipt, PaymentService, ReceiptAudit }
       <button type="button" (click)="reload()" [disabled]="busy()">Tải lại</button>
       @if (busy()) { <p role="status">Đang xử lý…</p> }
       @if (error()) { <p role="alert">{{ error() }}</p> }
-      @if (role() === "CUSTOMER") {
+      @if (personalReceipts()) {
         <section class="panel">
           @for (row of receipts(); track row.receipt.id) {
             <p>{{ row.receipt.receiptReference }} · {{ money(row.receipt.amount) }} đ ·
               {{ method(row.receipt.paymentMethod) }} · {{ row.receipt.status }}</p>
             @if (row.customerConfirmed) {
               <p>Đã xác nhận giao tiền mặt</p>
-            } @else if (row.receipt.paymentMethod === "CASH" && row.receipt.status !== "CANCELLED") {
+            } @else if (role() === "CUSTOMER" && row.receipt.paymentMethod === "CASH" && row.receipt.status !== "CANCELLED") {
               <button type="button" [disabled]="busy()" (click)="confirm(row.receipt.id)">Xác nhận đã giao tiền mặt</button>
             }
           } @empty {
@@ -100,6 +100,7 @@ import { CashHandover, CashItem, CustomerReceipt, PaymentService, ReceiptAudit }
 })
 export class CashReconciliationComponent {
   readonly role = inject(AuthService).role;
+  readonly personalReceipts = computed(() => this.role() === "CUSTOMER" || this.role() === "TENANT");
   private readonly payment = inject(PaymentService);
   private readonly destroyRef = inject(DestroyRef);
   readonly money = formatVnd;
@@ -121,7 +122,7 @@ export class CashReconciliationComponent {
   }
 
   reload() {
-    if (this.role() === "CUSTOMER") {
+    if (this.personalReceipts()) {
       this.run(this.payment.myReceipts(), (rows) => this.receipts.set(rows));
     } else if (this.role() === "STAFF" || this.role() === "OWNER") {
       this.run(forkJoin({ available: this.payment.availableCash(), handovers: this.payment.handovers() }), (data) => {
@@ -148,6 +149,7 @@ export class CashReconciliationComponent {
   }
 
   confirm(id: string) {
+    if (this.role() !== "CUSTOMER") return;
     this.run(this.payment.confirmCash(id), () => this.reload());
   }
 

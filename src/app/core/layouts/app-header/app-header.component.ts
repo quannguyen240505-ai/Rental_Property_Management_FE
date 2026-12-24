@@ -88,6 +88,7 @@ const ROLE_LINKS = new Map<string, readonly NavigationLink[]>([
   ["TENANT", [
     { path: "/tenant", label: "Tổng quan", exact: true },
     { path: "/tenant/invoices", label: "Hóa đơn của tôi" },
+    { path: "/payments/receipts/me", label: "Biên nhận tiền cọc" },
     VIEWING_HISTORY_LINK,
   ]],
   ["CUSTOMER", [
