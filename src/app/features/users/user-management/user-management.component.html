@@ -295,6 +295,13 @@
                         </button>
                       }
                     }
+                    @if (tenantPromotionEnabled && user.role === "CUSTOMER" && user.status === "ACTIVE") {
+                      <button type="button" class="table-action"
+                        (click)="openPromotion(user)"
+                        [attr.aria-label]="'Cấp vai trò người thuê cho ' + user.username">
+                        Cấp TENANT
+                      </button>
+                    }
                     <button
                       type="button"
                       class="table-action table-action--history"
@@ -391,6 +398,9 @@
                 }
                 @case ("role") {
                   Thay đổi vai trò
+                }
+                @case ("promotion") {
+                  Cấp vai trò người thuê
                 }
                 @case ("history") {
                   Lịch sử phân quyền
@@ -655,6 +665,14 @@
                     }}
                   </button>
                 </div>
+              }
+            }
+            @case ("promotion") {
+              @if (selected(); as account) {
+                <app-tenant-promotion [account]="account"
+                  (busyChange)="saving.set($event)"
+                  (completed)="promotionCompleted($event)"
+                  (cancelled)="closePanel()" />
               }
             }
             @case ("role") {

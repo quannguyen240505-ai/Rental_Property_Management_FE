@@ -1,0 +1,14 @@
+.promotion-form { display: grid; gap: 12px; }
+.transition { display: flex; align-items: center; gap: 12px; padding: 12px; background: #eef2ff; border-radius: 8px; color: #273b73; }
+label { font-weight: 600; }
+.lookup, .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lookup input { flex: 1 1 220px; min-width: 0; }
+input, textarea { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; border: 1px solid #aab6c5; border-radius: 7px; }
+button { font: inherit; padding: 9px 13px; border: 1px solid #aab6c5; border-radius: 7px; background: #fff; color: #25364c; cursor: pointer; }
+button.primary { color: #fff; background: #254a83; border-color: #254a83; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #254a83; outline-offset: 2px; }
+.actions { justify-content: flex-end; }
+.hint { margin: 0; font-size: .9rem; line-height: 1.5; color: #48566b; }
+.error { padding: 10px; margin: 0; background: #fff1f2; color: #9f1239; border-radius: 7px; }
+.verified { display: grid; gap: 4px; padding: 10px; background: #ecfdf5; color: #065f46; border-radius: 7px; }
