@@ -1,7 +1,7 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import { signal } from "@angular/core";
+import { signal, WritableSignal } from "@angular/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthService } from "../../../core/auth/auth.service";
 import { TENANT_ROLE_PROMOTION_ENABLED } from "../../../core/config/tenant-role.config";
@@ -26,7 +26,7 @@ describe("TenantPromotionComponent", () => {
   let component: TenantPromotionComponent;
   let http: HttpTestingController;
   let session: number | null;
-  let role: ReturnType<typeof signal<string>>;
+  let role: WritableSignal<string>;
   beforeEach(async () => {
     session = 1;
     role = signal("OWNER");
