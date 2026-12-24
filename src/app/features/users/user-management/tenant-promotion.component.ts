@@ -3,14 +3,14 @@ import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { Component, ChangeDetectionStrategy, DestroyRef, OnInit, inject, input, output, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { finalize, of, switchMap, throwError } from "rxjs";
+import { finalize, forkJoin, of, switchMap, throwError } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
 import { TENANT_ROLE_PROMOTION_ENABLED } from "../../../core/config/tenant-role.config";
 import { RentalService } from "../../rental/rental.service";
 import { RentalContract } from "../../rental/rental.model";
-import { UserAccount } from "./user-management.model";
+import { UserAccount, RoleChangeHistory } from "./user-management.model";
 import { UserManagementService } from "./user-management.service";
-import { TenantPromotionIntents, PromotionIntent, promotionError, validPromotionUuid } from "./tenant-promotion";
+import { TenantPromotionIntents, PromotionIntent, promotionError, validPromotionUuid, inspectPromotion } from "./tenant-promotion";
 
 @Component({
   selector: "app-tenant-promotion",
@@ -36,13 +36,17 @@ export class TenantPromotionComponent implements OnInit {
   readonly error = signal("");
   readonly checkedContract = signal<RentalContract | null>(null);
   readonly pending = signal<PromotionIntent | null>(null);
+  readonly observedAccount = signal<UserAccount | null>(null);
+  readonly observedHistory = signal<RoleChangeHistory[]>([]);
+  readonly recoveryMessage = signal("");
+  readonly retryBlocked = signal(false);
   contractId = "";
   reason = "";
   private session: number | null = null;
 
   ngOnInit(): void {
     this.session = this.auth.activeSessionId();
-    if (!this.allowed()) return;
+    if (!this.ownerSession()) return;
     const intent = this.intents.get(this.account().id);
     if (intent) {
       this.pending.set(intent);
@@ -51,11 +55,56 @@ export class TenantPromotionComponent implements OnInit {
     }
   }
 
+  private ownerSession(): boolean {
+    return this.enabled && this.auth.role() === "OWNER" &&
+      this.session !== null && this.auth.activeSessionId() === this.session;
+  }
+
   private allowed(): boolean {
     const user = this.account();
-    return this.enabled && this.auth.role() === "OWNER" &&
-      this.session !== null && this.auth.activeSessionId() === this.session &&
-      user.role === "CUSTOMER" && user.status === "ACTIVE" && validPromotionUuid(user.id);
+    return this.ownerSession() && user.role === "CUSTOMER" &&
+      user.status === "ACTIVE" && validPromotionUuid(user.id);
+  }
+
+  reconcile(): void {
+    const intent = this.pending();
+    if (!intent || !this.ownerSession() || this.busy() || this.account().id !== intent.targetId) return;
+    this.error.set("");
+    this.recoveryMessage.set("");
+    this.observedAccount.set(null);
+    this.observedHistory.set([]);
+    this.retryBlocked.set(true);
+    this.setBusy(true);
+    forkJoin({
+      account: this.api.getUser(intent.targetId),
+      history: this.api.getRoleHistory(intent.targetId),
+    }).pipe(
+      takeUntilDestroyed(this.destroy),
+      finalize(() => this.setBusy(false)),
+    ).subscribe({
+      next: ({ account, history }) => {
+        if (!this.ownerSession() || this.account().id !== intent.targetId ||
+            this.pending()?.key !== intent.key) return;
+        const state = inspectPromotion(intent, account, history);
+        if (state === "INVALID") {
+          this.error.set("Dữ liệu đối chiếu không hợp lệ. Giữ nguyên yêu cầu.");
+          return;
+        }
+        this.observedAccount.set(account);
+        this.observedHistory.set(history);
+        if (state === "CUSTOMER") {
+          this.retryBlocked.set(false);
+          this.recoveryMessage.set("Tài khoản hiện là CUSTOMER. Chưa thể kết luận yêu cầu cũ thất bại. Chỉ thử lại cùng mã yêu cầu.");
+        } else if (state === "TENANT") {
+          this.recoveryMessage.set("Tài khoản hiện là TENANT. Lịch sử không xác nhận chính xác mã thao tác này. Không gửi yêu cầu mới; đóng và làm mới danh sách.");
+        } else {
+          this.recoveryMessage.set("Tài khoản không còn đủ điều kiện. Không gửi yêu cầu mới; kiểm tra trạng thái với quản trị viên.");
+        }
+      },
+      error: (err: HttpErrorResponse) => {
+        if (this.ownerSession()) this.error.set(promotionError(err));
+      },
+    });
   }
 
   private setBusy(value: boolean): void {
@@ -113,7 +162,7 @@ export class TenantPromotionComponent implements OnInit {
   }
 
   submit(): void {
-    if (!this.allowed() || this.busy()) return;
+    if (!this.allowed() || this.busy() || this.retryBlocked()) return;
     const target = this.account().id;
     const contract = this.contractId.trim().toLowerCase();
     const reason = this.reason.trim();
@@ -135,6 +184,12 @@ export class TenantPromotionComponent implements OnInit {
     }
     this.pending.set(intent);
     this.error.set("");
+    this.recoveryMessage.set("");
+    this.observedAccount.set(null);
+    this.observedHistory.set([]);
+    const wasUncertain = !!intent.uncertain;
+    // Once sent, a cancelled HTTP subscription is also an uncertain outcome.
+    this.intents.markUncertain(intent);
     this.setBusy(true);
     this.api.promoteTenant(target, {
       role: "TENANT", reason, contractReference: contract, contractStatusConfirmed: false,
@@ -157,12 +212,15 @@ export class TenantPromotionComponent implements OnInit {
         if (!this.allowed()) return;
         // Only explicit non-commit outcomes release the key. Network, generic
         // conflict or ambiguous responses keep the exact operation for retry.
-        if (err.status === 400 || (err.status === 409 &&
+        if (!wasUncertain && (err.status === 400 || (err.status === 409 &&
             ["RENTAL_INTEGRATION_REQUIRED", "RENTAL_NOT_ELIGIBLE",
-              "RENTAL_EVIDENCE_CONFLICT"].includes(err.error?.code))) {
+              "RENTAL_EVIDENCE_CONFLICT"].includes(err.error?.code)))) {
           this.intents.complete(intent);
           this.pending.set(null);
           this.checkedContract.set(null);
+        }
+        if (err.status === 409 && this.pending()) {
+          this.retryBlocked.set(true);
         }
         this.error.set(promotionError(err));
       },
