@@ -5,7 +5,24 @@
     <p class="error" role="alert">{{ error() }}</p>
   }
   @if (pending()) {
-    <p class="hint" role="status">Đang giữ mã yêu cầu trước đó. Thử lại cùng nội dung để tránh cấp quyền trùng. Nếu tài khoản đã thay đổi, hãy đóng và kiểm tra danh sách, lịch sử phân quyền.</p>
+    <p class="hint" role="status">Đang giữ mã yêu cầu trước đó. Đối chiếu trạng thái tài khoản và lịch sử trước khi xử lý xung đột. Không tạo yêu cầu khác khi kết quả chưa rõ.</p>
+  }
+  @if (pending(); as intent) {
+    <small>Mã yêu cầu: {{ intent.key }}</small>
+    <button type="button" (click)="reconcile()" [disabled]="busy()">Đối chiếu trạng thái và lịch sử</button>
+  }
+  @if (recoveryMessage()) {
+    <p class="hint" role="status">{{ recoveryMessage() }}</p>
+  }
+  @if (observedAccount(); as current) {
+    <div class="verified">
+      <strong>Trạng thái quan sát: {{ current.role }} / {{ current.status }}</strong>
+      @for (item of observedHistory().slice(0, 5); track item.id) {
+        <small>{{ item.previousRole }} → {{ item.newRole }} · {{ item.changedAt | date:'dd/MM/yyyy HH:mm' }} · {{ item.contractReference || 'Không có hợp đồng' }}</small>
+      } @empty {
+        <small>Không có lịch sử phân quyền được trả về.</small>
+      }
+    </div>
   }
   <label for="promotion-contract">Mã hợp đồng (UUID)</label>
   <div class="lookup">
@@ -27,7 +44,7 @@
   <p class="hint">Nếu thành công, phiên đăng nhập cũ của khách hàng bị thu hồi. Người dùng cần đăng nhập lại. Không có thao tác tự động thu hồi TENANT ở giai đoạn này.</p>
   <div class="actions">
     <button type="button" [disabled]="busy()" (click)="cancelled.emit()">Đóng</button>
-    <button class="primary" type="submit" [disabled]="busy() || (!checkedContract() && !pending())">
+    <button class="primary" type="submit" [disabled]="busy() || retryBlocked() || (!checkedContract() && !pending())">
       {{ busy() ? "Đang xử lý..." : pending() ? "Thử lại yêu cầu" : "Xác nhận cấp TENANT" }}
     </button>
   </div>
