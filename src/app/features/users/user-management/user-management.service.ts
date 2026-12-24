@@ -20,6 +20,10 @@ export class UserManagementService {
     return this.http.get<UserAccount[]>(this.baseUrl);
   }
 
+  getUser(id: string) {
+    return this.http.get<UserAccount>(`${this.baseUrl}/${encodeURIComponent(id)}`);
+  }
+
   createStaff(payload: CreateStaffRequest) {
     return this.http.post<UserAccount>(this.baseUrl, payload);
   }
