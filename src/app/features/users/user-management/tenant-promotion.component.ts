@@ -50,6 +50,7 @@ export class TenantPromotionComponent implements OnInit {
     const intent = this.intents.get(this.account().id);
     if (intent) {
       this.pending.set(intent);
+      this.retryBlocked.set(!!intent.requiresReconciliation);
       this.contractId = intent.contractId;
       this.reason = intent.reason;
     }
@@ -74,6 +75,7 @@ export class TenantPromotionComponent implements OnInit {
     this.observedAccount.set(null);
     this.observedHistory.set([]);
     this.retryBlocked.set(true);
+    this.intents.requireReconciliation(intent);
     this.setBusy(true);
     forkJoin({
       account: this.api.getUser(intent.targetId),
@@ -221,6 +223,7 @@ export class TenantPromotionComponent implements OnInit {
         }
         if (err.status === 409 && this.pending()) {
           this.retryBlocked.set(true);
+          this.intents.requireReconciliation(intent);
         }
         this.error.set(promotionError(err));
       },
