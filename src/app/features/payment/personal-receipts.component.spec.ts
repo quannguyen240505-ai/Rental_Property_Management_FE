@@ -56,7 +56,8 @@ describe("Personal receipt UI after CUSTOMER to TENANT promotion", () => {
       createHandover: vi.fn(), reconcileHandover: vi.fn(), receiptHistory: vi.fn(),
     };
     TestBed.configureTestingModule({ providers: [provideRouter([]),
-      { provide: AuthService, useValue: { role } }, { provide: PaymentService, useValue: api },
+      { provide: AuthService, useValue: { role, activeSessionId: () => 1,
+        token: () => "receipt-session", userId: () => "same-user" } }, { provide: PaymentService, useValue: api },
     ] });
   });
   function render() {
@@ -69,7 +70,6 @@ describe("Personal receipt UI after CUSTOMER to TENANT promotion", () => {
     expect(fixture.nativeElement.textContent).toContain("DC-before-promotion");
     expect(fixture.nativeElement.querySelector("section.panel button")).not.toBeNull();
     role.set("TENANT");
-    fixture.componentInstance.reload();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("DC-before-promotion");
     expect(fixture.nativeElement.textContent).toContain("OWNER_VERIFIED");

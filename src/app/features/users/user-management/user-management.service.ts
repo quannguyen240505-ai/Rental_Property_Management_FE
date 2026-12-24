@@ -4,6 +4,7 @@ import {
   CreateStaffRequest,
   RoleChangeHistory,
   RoleChangeRequest,
+  TenantPromotionRequest,
   UpdateUserRequest,
   UserAccount,
   UserStatus,
@@ -17,6 +18,10 @@ export class UserManagementService {
 
   getUsers() {
     return this.http.get<UserAccount[]>(this.baseUrl);
+  }
+
+  getUser(id: string) {
+    return this.http.get<UserAccount>(`${this.baseUrl}/${encodeURIComponent(id)}`);
   }
 
   createStaff(payload: CreateStaffRequest) {
@@ -41,6 +46,14 @@ export class UserManagementService {
     return this.http.patch<UserAccount>(
       `${this.baseUrl}/${encodeURIComponent(id)}/role`,
       payload,
+    );
+  }
+
+  promoteTenant(id: string, payload: TenantPromotionRequest, operationKey: string) {
+    return this.http.patch<UserAccount>(
+      `${this.baseUrl}/${encodeURIComponent(id)}/role`,
+      payload,
+      { headers: { "Idempotency-Key": operationKey } },
     );
   }
 

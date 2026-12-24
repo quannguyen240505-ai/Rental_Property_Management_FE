@@ -1,8 +1,8 @@
 import { DatePipe } from "@angular/common";
-import { Component, DestroyRef, computed, inject, signal } from "@angular/core";
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
-import { forkJoin, Observable } from "rxjs";
+import { forkJoin, Observable, Subscription } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { formatVnd } from "../../shared/vnd-money.directive";
 import { CashHandover, CashItem, CustomerReceipt, PaymentService, ReceiptAudit } from "./payment.service";
@@ -99,7 +99,8 @@ import { CashHandover, CashItem, CustomerReceipt, PaymentService, ReceiptAudit }
   `,
 })
 export class CashReconciliationComponent {
-  readonly role = inject(AuthService).role;
+  private readonly auth = inject(AuthService);
+  readonly role = this.auth.role;
   readonly personalReceipts = computed(() => this.role() === "CUSTOMER" || this.role() === "TENANT");
   private readonly payment = inject(PaymentService);
   private readonly destroyRef = inject(DestroyRef);
@@ -112,9 +113,32 @@ export class CashReconciliationComponent {
   readonly selected = signal<string[]>([]);
   readonly auditId = signal("");
   readonly audit = signal<ReceiptAudit[]>([]);
+  private request?: Subscription;
 
   constructor() {
+    let previous = this.session();
     this.reload();
+    effect(() => {
+      const current = this.session();
+      if (current === previous) return;
+      previous = current;
+      untracked(() => {
+        this.request?.unsubscribe();
+        this.receipts.set([]);
+        this.available.set([]);
+        this.handovers.set([]);
+        this.selected.set([]);
+        this.auditId.set("");
+        this.audit.set([]);
+        this.error.set("");
+        this.busy.set(false);
+        this.reload();
+      });
+    });
+  }
+
+  private session() {
+    return JSON.stringify([this.auth.activeSessionId(), this.auth.token(), this.auth.userId(), this.role()]);
   }
 
   method(method: string) {
@@ -122,6 +146,7 @@ export class CashReconciliationComponent {
   }
 
   reload() {
+    if (this.auth.activeSessionId() === null) return;
     if (this.personalReceipts()) {
       this.run(this.payment.myReceipts(), (rows) => this.receipts.set(rows));
     } else if (this.role() === "STAFF" || this.role() === "OWNER") {
@@ -149,19 +174,22 @@ export class CashReconciliationComponent {
   }
 
   confirm(id: string) {
-    if (this.role() !== "CUSTOMER") return;
+    if (this.auth.activeSessionId() === null || this.role() !== "CUSTOMER") return;
     this.run(this.payment.confirmCash(id), () => this.reload());
   }
 
   create() {
+    if (this.auth.activeSessionId() === null || this.role() !== "STAFF") return;
     this.run(this.payment.createHandover(this.selected()), () => this.reload());
   }
 
   reconcile(id: string) {
+    if (this.auth.activeSessionId() === null || this.role() !== "OWNER") return;
     this.run(this.payment.reconcileHandover(id), () => this.reload());
   }
 
   history(id: string) {
+    if (this.auth.activeSessionId() === null || this.role() !== "OWNER") return;
     this.run(this.payment.receiptHistory(id), (rows) => {
       this.audit.set(rows);
       this.auditId.set(id);
@@ -170,14 +198,17 @@ export class CashReconciliationComponent {
 
   private run<T>(request: Observable<T>, next: (result: T) => void) {
     if (this.busy()) return;
+    const session = this.session();
     this.busy.set(true);
     this.error.set("");
-    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.request = request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => {
+        if (this.session() !== session || this.auth.activeSessionId() === null) return;
         this.busy.set(false);
         next(result);
       },
       error: (error) => {
+        if (this.session() !== session || this.auth.activeSessionId() === null) return;
         this.busy.set(false);
         this.error.set(error.status === 409
           ? "Phiếu hoặc yêu cầu đã đổi trạng thái. Tải lại và kiểm tra."

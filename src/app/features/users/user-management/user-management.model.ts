@@ -36,6 +36,13 @@ export interface RoleChangeRequest {
   contractStatusConfirmed: false;
 }
 
+export interface TenantPromotionRequest {
+  role: "TENANT";
+  reason: string;
+  contractReference: string;
+  contractStatusConfirmed: false;
+}
+
 export interface RoleChangeHistory {
   id: string;
   targetUserId: string;
