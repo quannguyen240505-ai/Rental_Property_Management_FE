@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from "@angular/common/http";
 import { Injectable, inject } from "@angular/core";
+import { UserAccount, RoleChangeHistory } from "./user-management.model";
 import { AuthService } from "../../../core/auth/auth.service";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -12,6 +13,7 @@ export interface PromotionIntent {
   contractId: string;
   reason: string;
   key: string;
+  uncertain?: boolean;
 }
 
 /** Retain an uncertain operation across dialog close/navigation within the same
@@ -50,6 +52,12 @@ export class TenantPromotionIntents {
     return intent;
   }
 
+  markUncertain(intent: PromotionIntent): void {
+    if (this.syncSession() && this.pending.get(intent.targetId)?.key === intent.key) {
+      intent.uncertain = true;
+    }
+  }
+
   complete(intent: PromotionIntent): void {
     if (this.syncSession() && this.pending.get(intent.targetId)?.key === intent.key) {
       this.pending.delete(intent.targetId);
@@ -73,4 +81,20 @@ export function promotionError(error: HttpErrorResponse): string {
   if (error.status === 403) return "Bạn không có quyền thực hiện thao tác.";
   if (error.status === 404) return "Không tìm thấy tài khoản hoặc hợp đồng.";
   return "Không thể cấp vai trò. Kiểm tra lại tài khoản và hợp đồng.";
+}
+
+/** Account/history are observations, not proof that a specific operation committed.
+ * Never infer receipt identity from reason/contract or a missing history row. */
+export function inspectPromotion(
+  intent: PromotionIntent, account: UserAccount, history: RoleChangeHistory[],
+): "TENANT" | "CUSTOMER" | "BLOCKED" | "INVALID" {
+  if (!account || account.id !== intent.targetId ||
+      !["CUSTOMER", "TENANT", "STAFF", "OWNER"].includes(account.role) ||
+      !["ACTIVE", "LOCKED"].includes(account.status) ||
+      !Array.isArray(history) || history.some(row => !row || row.targetUserId !== intent.targetId)) {
+    return "INVALID";
+  }
+  if (account.status !== "ACTIVE") return "BLOCKED";
+  if (account.role === "TENANT") return "TENANT";
+  return account.role === "CUSTOMER" ? "CUSTOMER" : "BLOCKED";
 }
