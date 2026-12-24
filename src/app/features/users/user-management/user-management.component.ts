@@ -236,6 +236,7 @@ export class UserManagementComponent implements OnInit {
   }
 
   promotionCompleted(account: UserAccount): void {
+    this.saving.set(false);
     this.users.update(items => items.map(item => item.id === account.id ? account : item));
     this.panel.set(null);
     this.selected.set(null);
