@@ -1,0 +1,34 @@
+<form class="promotion-form" (ngSubmit)="submit()" novalidate>
+  <div class="transition"><span>Khách hàng</span><span aria-hidden="true">→</span><strong>Người thuê</strong></div>
+  <p class="hint">Chọn hợp đồng bằng mã UUID từ trang chi tiết hợp đồng. Kiểm tra tại đây chỉ là bước đối chiếu; Auth và Rental sẽ xác minh lại trước khi cấp quyền.</p>
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  @if (pending()) {
+    <p class="hint" role="status">Đang giữ mã yêu cầu trước đó. Thử lại cùng nội dung để tránh cấp quyền trùng. Nếu tài khoản đã thay đổi, hãy đóng và kiểm tra danh sách, lịch sử phân quyền.</p>
+  }
+  <label for="promotion-contract">Mã hợp đồng (UUID)</label>
+  <div class="lookup">
+    <input id="promotion-contract" name="contractId" [ngModel]="contractId"
+      (ngModelChange)="changeContract($event)" [disabled]="busy() || !!pending()"
+      maxlength="36" autocomplete="off" placeholder="Nhập mã hợp đồng" />
+    <button type="button" (click)="verifyContract()" [disabled]="busy() || !!pending()">Kiểm tra</button>
+  </div>
+  @if (checkedContract(); as contract) {
+    <div class="verified" role="status">
+      <strong>Hợp đồng ACTIVE, hồ sơ người thuê khớp</strong>
+      <span>Thời hạn: {{ contract.startDate | date:'dd/MM/yyyy' }} – {{ contract.endDate | date:'dd/MM/yyyy' }}</span>
+      <small>Chưa phải xác nhận cấp quyền từ Rental Verifier.</small>
+    </div>
+  }
+  <label for="promotion-reason">Lý do cấp vai trò</label>
+  <textarea id="promotion-reason" name="reason" rows="3" maxlength="500"
+    [(ngModel)]="reason" [disabled]="busy() || !!pending()" placeholder="Nhập lý do cấp quyền"></textarea>
+  <p class="hint">Nếu thành công, phiên đăng nhập cũ của khách hàng bị thu hồi. Người dùng cần đăng nhập lại. Không có thao tác tự động thu hồi TENANT ở giai đoạn này.</p>
+  <div class="actions">
+    <button type="button" [disabled]="busy()" (click)="cancelled.emit()">Đóng</button>
+    <button class="primary" type="submit" [disabled]="busy() || (!checkedContract() && !pending())">
+      {{ busy() ? "Đang xử lý..." : pending() ? "Thử lại yêu cầu" : "Xác nhận cấp TENANT" }}
+    </button>
+  </div>
+</form>
