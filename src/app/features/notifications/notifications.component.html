@@ -71,10 +71,12 @@
           <h2 id="inbox-title">Hộp thư của bạn</h2>
           <p>Chỉ hiển thị những thông báo thuộc tài khoản đang đăng nhập.</p>
         </div>
+        <div class="inbox__actions">
+        <ui-button variant="secondary" [loading]="markingAll()" [disabled]="loading() || !!busyId() || markingAll() || !unreadCount()" (pressed)="markAllRead()">Đánh dấu tất cả đã đọc</ui-button>
         <ui-button
           variant="secondary"
           [loading]="loading()"
-          [disabled]="!!busyId()"
+          [disabled]="!!busyId() || markingAll()"
           (pressed)="reload()"
         >
           <svg
@@ -94,6 +96,7 @@
           </svg>
           Làm mới
         </ui-button>
+        </div>
       </div>
 
       <div class="filter-tabs" aria-label="Lọc thông báo">
@@ -147,7 +150,7 @@
                     categoryLabel(item.category)
                   }}</span>
                   <span class="timestamp">{{
-                    item.createdAt | date: "dd/MM/yyyy, HH:mm"
+                    item.createdAt | date: "dd/MM/yyyy, HH:mm": "+0700"
                   }}</span>
                 </div>
                 <h3>{{ item.title }}</h3>
@@ -157,11 +160,14 @@
                 }}</span>
               </div>
               <div class="message__actions">
+                @if (viewingTarget(item)) {
+                  <button type="button" class="mark-read open-viewing" [disabled]="!!busyId() || markingAll()" (click)="openViewing(item)">Xem lịch</button>
+                }
                 @if (!item.read) {
                   <button
                     type="button"
                     class="mark-read"
-                    [disabled]="!!busyId()"
+                    [disabled]="!!busyId() || markingAll()"
                     (click)="markRead(item)"
                   >
                     {{

@@ -121,8 +121,11 @@
       <section class="room-grid" aria-label="Các phòng trong khu trọ">
         @for (room of visible(); track room.id) {
           <article class="room-card">
+            <button type="button" class="catalog-cover" (click)="openDetail(room)" [attr.aria-label]="'Xem '+room.title">
+              @if(cover(room);as photo){<img [src]="photo.src" [alt]="photo.label" loading="lazy" (error)="failCover(photo.src)">@if(photo.demo){<span class="demo-label">Ảnh minh họa</span>}}@else{<span>⌂ · Chưa có ảnh</span>}
+            </button>
             <div class="room-card-top">
-              <span class="room-icon" aria-hidden="true">⌂</span
+              <span class="room-property">{{currentProperty()?.name}}</span
               ><span
                 class="room-pill"
                 [class.room-pill--occupied]="room.status !== 'AVAILABLE'"
@@ -236,7 +239,9 @@
           <p>Đang tải chi tiết...</p>
         }
         @if (selected(); as room) {
+          <app-gallery-view [photos]="detailPhotos()" />
           <dl class="room-detail">
+            <div><dt>Khu trọ</dt><dd>{{currentProperty()?.name}}</dd></div>
             <div>
               <dt>Mã phòng</dt>
               <dd>{{ room.code }}</dd>
@@ -345,6 +350,7 @@
             rows="3"
             maxlength="2000"
           ></textarea>
+          <app-gallery-editor [existing]="!!selected()?.coverPhoto" [disabled]="saving()" (photosChange)="photoDraft.set($event)" (busyChange)="photoBusy.set($event)" />
           <p class="room-help">
             Chỉ thay đổi thông tin phòng. Trạng thái và quyền công khai được
             quản lý riêng.
@@ -355,7 +361,7 @@
               [disabled]="saving()"
               (pressed)="closePanel()"
               >Hủy</ui-button
-            ><button type="submit" class="room-submit" [disabled]="saving()">
+            ><button type="submit" class="room-submit" [disabled]="saving() || photoBusy()">
               {{
                 saving()
                   ? "Đang lưu..."

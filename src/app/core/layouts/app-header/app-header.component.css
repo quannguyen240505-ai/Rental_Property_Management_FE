@@ -365,3 +365,33 @@
     animation: none !important;
   }
 }
+/* Notification popover — preserve the existing Forest Emerald header. */
+.rp-header__notification { position:relative; flex:none; }
+button.rp-header__bell { color:inherit; border:0; background:transparent; cursor:pointer; }
+button.rp-header__bell:hover, button.rp-header__bell.is-current { background:#ffffff16; }
+.rp-notice-popover { position:absolute; right:0; top:calc(100% + 12px); width:380px; max-width:calc(100vw - 24px); background:#fff; color:#163e33; border:1px solid #d7e9e0; border-radius:16px; box-shadow:0 18px 45px #113e3526; overflow:hidden; z-index:60; }
+.rp-notice-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px; border-bottom:1px solid #e1eee7; }
+.rp-notice-head strong { display:block; font-size:17px; }
+.rp-notice-head small { color:#52746a; font-size:12px; }
+.rp-notice-refresh { border:0; background:transparent; color:#087259; font:inherit; font-size:12px; cursor:pointer; }
+.rp-notice-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.rp-notice-read-all { background:#e9f6ee; border-radius:7px; padding:7px 9px; font-weight:700; }
+.rp-notice-read-all:hover:not(:disabled) { background:#d6eee0; }
+.rp-notice-actions .rp-notice-refresh { min-height:34px; }
+
+.rp-notice-list { max-height:min(440px, 55vh); overflow:auto; }
+.rp-notice-item { display:flex; align-items:flex-start; gap:10px; width:100%; padding:13px 16px; text-align:left; font:inherit; color:inherit; border:0; border-bottom:1px solid #e9f1ed; background:#fff; cursor:pointer; }
+.rp-notice-item.is-unread { background:#eef9f3; }
+.rp-notice-item:hover { background:#e6f2ec; }
+.rp-notice-dot { width:8px; height:8px; margin-top:6px; flex:none; border-radius:50%; }
+.rp-notice-item.is-unread .rp-notice-dot { background:#12825c; }
+.rp-notice-text { display:grid; gap:4px; min-width:0; flex:1; overflow-wrap:anywhere; }
+.rp-notice-text strong { font-size:13px; font-weight:700; }
+.rp-notice-text > span { font-size:12px; line-height:1.5; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.rp-notice-text small { font-size:11px; color:#52746a; }
+.rp-notice-hint, .rp-notice-error { padding:12px 16px; margin:0; font-size:12px; }
+.rp-notice-error { color:#a13535; }
+.rp-header .rp-notice-all { display:block; padding:13px; text-align:center; color:#087259; font-size:13px; font-weight:700; }
+.rp-notice-popover button:focus-visible, .rp-notice-all:focus-visible { outline:2px solid #12825c; outline-offset:-3px; }
+.rp-notice-popover button:disabled { opacity:.65; cursor:default; }
+@media(max-width:700px){.rp-header__notification{position:static}.rp-notice-popover{left:12px;right:12px;top:calc(100% + 6px);width:auto;max-width:none}}

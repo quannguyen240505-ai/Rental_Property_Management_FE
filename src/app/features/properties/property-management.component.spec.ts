@@ -4,6 +4,7 @@ import {
   provideHttpClientTesting,
 } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
+import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PropertyManagementComponent } from "./property-management.component";
 import { PropertyItem } from "./property.model";
@@ -23,7 +24,7 @@ describe("PropertyManagementComponent", () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -48,6 +49,16 @@ describe("PropertyManagementComponent", () => {
     expect(fixture.nativeElement.textContent).toContain("12 Nguyễn Huệ");
   });
 
+  it("uses actual assignment and active STAFF data",()=>{
+    const fixture=TestBed.createComponent(PropertyManagementComponent);fixture.detectChanges();
+    const assigned={...row,assignedStaffIds:["s1"],roomCount:2,availableCount:1,publicCount:1};
+    http.expectOne("/api/properties").flush([assigned]);
+    http.expectOne("/api/users").flush([{id:"s1",fullName:"Nhân viên A",username:"a",role:"STAFF",status:"ACTIVE"},{id:"s2",fullName:"Nhân viên B",username:"b",role:"STAFF",status:"ACTIVE"}]);fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("Nhân viên A");
+    const c=fixture.componentInstance;c.openDetail(assigned);http.expectOne(`/api/properties/${row.id}`).flush(assigned);
+    c.changeStaff(assigned,"s2",false);const req=http.expectOne(`/api/properties/${row.id}/staff/s2`);expect(req.request.method).toBe("PUT");req.flush({});
+    expect(c.selected()?.assignedStaffIds).toEqual(["s1","s2"]);
+  });
   it("tìm kiếm tên, địa chỉ và đặt lại trang", () => {
     const fixture = start();
     const component = fixture.componentInstance;
@@ -104,6 +115,15 @@ describe("PropertyManagementComponent", () => {
     expect(fixture.nativeElement.textContent).toContain("Mô tả mới");
   });
 
+  it("saves photo with create request without a second business write",()=>{
+    const c=start().componentInstance;c.openCreate();c.form={name:"New",address:"Address",description:"",contactPhone:""};
+    c.photoDraft.set([{kind:"OVERVIEW",src:"data:image/jpeg;base64,fixture"}]);c.submitCreate();
+    const req=http.expectOne("/api/properties");expect(req.request.body.photos).toEqual(c.photoDraft());req.flush(row);http.expectOne("/api/properties").flush([row]);
+  });
+  it("updates property without replacing existing photo if no new image chosen",()=>{
+    const c=start().componentInstance;c.openEdit(row);c.form.name="Updated";c.submitCreate();
+    const req=http.expectOne(`/api/properties/${row.id}`);expect(req.request.method).toBe("PUT");expect(req.request.body.photos).toBeUndefined();req.flush(row);http.expectOne("/api/properties").flush([row]);
+  });
   it("báo lỗi nếu Property Service không hoạt động, không hiển thị 0 giả", () => {
     const fixture = TestBed.createComponent(PropertyManagementComponent);
     fixture.detectChanges();

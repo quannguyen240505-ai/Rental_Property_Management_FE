@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../core/auth/auth.service';
 import { PropertyService } from '../properties/property.service';
@@ -16,10 +17,11 @@ const other: Viewing = {...own, id:'v3', staffId:'s2'};
 const closed: Viewing = {...own, id:'v4', status:'CANCELLED'};
 describe('ViewingManagementComponent', () => {
   const role = signal<string | null>('STAFF');
-  const api = { list: vi.fn(), claim: vi.fn(), finish: vi.fn() };
+  const query = new BehaviorSubject(convertToParamMap({}));
+  const api = { list: vi.fn(), claim: vi.fn(), finish: vi.fn(), cancel: vi.fn() };
   const roomApi = { getById: vi.fn() };
   beforeEach(() => {
-    vi.resetAllMocks(); role.set('STAFF');
+    vi.resetAllMocks(); role.set('STAFF'); query.next(convertToParamMap({}));
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00+07:00'));
     api.list.mockReturnValue(of([pending, own, other, closed]));
     roomApi.getById.mockReturnValue(of({
@@ -32,6 +34,7 @@ describe('ViewingManagementComponent', () => {
     api.claim.mockReturnValue(of({...pending, status:'CONFIRMED', staffId:'s1'}));
     api.finish.mockReturnValue(of({...own, status:'COMPLETED', resultNotes:'QA'}));
     TestBed.configureTestingModule({ imports:[ViewingManagementComponent], providers:[
+      provideRouter([]), {provide:ActivatedRoute,useValue:{queryParamMap:query}},
       {provide: AuthService, useValue:{role}}, {provide: ViewingManagementService, useValue:api},
       {provide: ProfileService, useValue:{getProfile:()=>of({id:'s1'})}},
       {provide: PropertyService, useValue:{list:()=>of([])}},
@@ -41,6 +44,31 @@ describe('ViewingManagementComponent', () => {
   afterEach(() => vi.restoreAllMocks());
 
   function create() { const f = TestBed.createComponent(ViewingManagementComponent); f.detectChanges(); return f; }
+  it('opens only the authorized viewing matching the notification query', () => {
+    const c=create().componentInstance;
+    c.filter.set('REQUESTED'); query.next(convertToParamMap({viewingId:'v4'})); expect(c.filtered()).toEqual([closed]);
+    query.next(convertToParamMap({viewingId:'foreign'})); expect(c.filtered()).toEqual([]);
+    query.next(convertToParamMap({})); expect(c.filtered()).toEqual([pending]);
+  });
+  it('allows staff to cancel pending requests only after confirmation', () => {
+    const c=create().componentInstance;
+    api.cancel.mockReturnValue(of({...pending,status:'CANCELLED'}));
+    c.cancelManaged(pending); expect(api.cancel).not.toHaveBeenCalled();
+    c.askCancel(pending); expect(c.cancelId()).toBe(pending.id);
+    c.cancelManaged(pending); expect(api.cancel).toHaveBeenCalledWith(pending.id);
+    expect(c.items()[0].status).toBe('CANCELLED'); expect(c.cancelId()).toBeNull();
+  });
+  it('shows overdue requests as unclaimable but cancellable', () => {
+    const c=create().componentInstance;
+    const overdue: Viewing={...pending,startAt:'2026-12-03T09:00:00'};
+    expect(c.canClaim(overdue)).toBe(false); expect(c.canCancelManaged(overdue)).toBe(true);
+  });
+  it('does not allow staff to cancel another handler or an already started appointment', () => {
+    const c=create().componentInstance;
+    expect(c.canCancelManaged(own)).toBe(false);
+    expect(c.canCancelManaged({...other,startAt:pending.startAt})).toBe(false);
+    expect(c.canCancelManaged({...own,startAt:pending.startAt})).toBe(true);
+  });
   it('loads all statuses and filters', () => { const c=create().componentInstance; expect(c.items().length).toBe(4); c.filter.set('CANCELLED'); expect(c.filtered()).toEqual([closed]); });
   it('updates a claimed record without removing it from history', () => { const c=create().componentInstance; c.claim(pending); expect(api.claim).toHaveBeenCalledWith('v1'); expect(c.items()[0].status).toBe('CONFIRMED'); });
   it('staff cannot finish a record claimed by another actor', () => { const c=create().componentInstance; c.openResult(other); c.finish(other,'COMPLETED'); expect(c.canFinish(other)).toBe(false); expect(api.finish).not.toHaveBeenCalled(); });

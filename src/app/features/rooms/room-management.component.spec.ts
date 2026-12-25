@@ -84,6 +84,11 @@ describe("RoomManagementComponent – rapid property switching", () => {
     TestBed.resetTestingModule();
   });
 
+  it("saves replacement room gallery with the existing PUT request",()=>{
+    const room=roomFor("property-A");expectRooms("property-A").flush([room]);
+    const c=fixture.componentInstance;c.openEdit(room);c.photoDraft.set([{kind:"ROOM",src:"data:image/jpeg;base64,fixture"}]);c.save();
+    const req=http.expectOne(`/api/rooms/${room.id}`);expect(req.request.method).toBe("PUT");expect(req.request.body.photos).toEqual(c.photoDraft());req.flush(room);expectRooms("property-A").flush([room]);
+  });
   it("cancels in-flight A request and loads B when switching properties", () => {
     const component = fixture.componentInstance;
     const requestA = expectRooms("property-A");

@@ -1,5 +1,8 @@
 import { DatePipe } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
+import { Router } from "@angular/router";
+import { AuthService } from "../../core/auth/auth.service";
+import { notificationTarget } from "./notification-target";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -38,16 +41,17 @@ export class NotificationsComponent implements OnInit {
   private readonly api = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly notifications = signal<UserNotification[]>([]);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  readonly notifications = this.api.items;
   readonly loading = signal(false);
   readonly busyId = signal<string | null>(null);
   readonly error = signal("");
   readonly actionError = signal("");
   readonly filter = signal<DisplayFilter>("all");
 
-  readonly unreadCount = computed(
-    () => this.notifications().filter((item) => !item.read).length,
-  );
+  readonly unreadCount = this.api.unreadCount;
+  readonly markingAll = this.api.markingAll;
   readonly visible = computed(() =>
     this.filter() === "unread"
       ? this.notifications().filter((item) => !item.read)
@@ -58,8 +62,19 @@ export class NotificationsComponent implements OnInit {
     this.reload();
   }
 
+  markAllRead(): void {
+    if (this.loading() || this.busyId() || this.markingAll() || !this.unreadCount()) return;
+    const session = this.auth.activeSessionId();
+    this.actionError.set("");
+    this.api.markAllAsRead().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      error: (error: HttpErrorResponse) => {
+        if (session === this.auth.activeSessionId()) this.actionError.set(this.describeError(error));
+      },
+    });
+  }
+
   reload(): void {
-    if (this.loading() || this.busyId()) return;
+    if (this.loading() || this.busyId() || this.markingAll()) return;
     this.loading.set(true);
     this.error.set("");
     this.actionError.set("");
@@ -71,7 +86,6 @@ export class NotificationsComponent implements OnInit {
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: (items) => this.notifications.set(items),
         error: (error: HttpErrorResponse) =>
           this.error.set(this.describeError(error)),
       });
@@ -82,8 +96,23 @@ export class NotificationsComponent implements OnInit {
     this.actionError.set("");
   }
 
-  markRead(item: UserNotification): void {
-    if (item.read || this.busyId() || this.loading()) return;
+  viewingTarget(item: UserNotification): string | null {
+    return notificationTarget(item, this.auth.role());
+  }
+
+  openViewing(item: UserNotification): void {
+    if (this.busyId() || this.loading() || this.markingAll()) return;
+    const target = this.viewingTarget(item);
+    const session = this.auth.activeSessionId();
+    if (!target || session === null) return;
+    const navigate = () => {
+      if (session === this.auth.activeSessionId()) void this.router.navigateByUrl(target);
+    };
+    if (item.read) navigate(); else this.markRead(item, navigate);
+  }
+
+  markRead(item: UserNotification, onRead?: () => void): void {
+    if (item.read || this.busyId() || this.loading() || this.markingAll()) return;
     this.busyId.set(item.id);
     this.actionError.set("");
 
@@ -94,12 +123,7 @@ export class NotificationsComponent implements OnInit {
         finalize(() => this.busyId.set(null)),
       )
       .subscribe({
-        next: (updated) =>
-          this.notifications.update((items) =>
-            items.map((existing) =>
-              existing.id === item.id ? updated : existing,
-            ),
-          ),
+        next: (updated) => { if (updated.read) onRead?.(); },
         error: (error: HttpErrorResponse) =>
           this.actionError.set(this.describeError(error)),
       });

@@ -7,6 +7,9 @@
     <div class="panel metric"><span>Đã xác nhận</span><strong>{{ count('CONFIRMED') }}</strong></div>
     <div class="panel metric"><span>Đã xem phòng</span><strong>{{ count('COMPLETED') }}</strong></div>
   </div>
+  @if (selectedViewingId()) {
+    <div class="panel toolbar"><span>Đang mở lịch từ thông báo.</span><a class="secondary" routerLink="/viewings/manage">Xem tất cả lịch</a></div>
+  } @else {
   <div class="panel filter-panel">
     <div class="toolbar"><div><label for="property-filter">Khu trọ</label><select id="property-filter" [value]="propertyFilter()" (change)="propertyFilter.set($any($event.target).value)"><option value="">Tất cả khu trọ</option>@for (p of propertyItems(); track p.id) { <option [value]="p.id">{{ p.name }}</option> }</select></div>
       <button class="secondary" type="button" (click)="load()" [disabled]="loading() || busy() !== null">Tải lại</button></div>
@@ -14,6 +17,7 @@
       @for (f of filters; track f) { <button type="button" class="secondary" [class.selected]="filter() === f" [attr.aria-pressed]="filter() === f" (click)="filter.set(f)">{{ filterLabel(f) }}</button> }
     </div>
   </div>
+  }
   @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
   @if (message()) { <p class="panel success" role="status">{{ message() }}</p> }
   @if (!loading() && !error() && role() === 'STAFF' && !actorId()) { <p class="error" role="alert">Không xác minh được hồ sơ nhân viên. Tải lại trước khi cập nhật kết quả.</p> }
@@ -27,7 +31,19 @@
           <p class="note">Mã khách hàng: {{ item.customerId }}</p><p class="note">Người tiếp nhận: {{ item.staffId === actorId() && item.staffId ? 'Bạn' : (item.staffId || 'Chưa tiếp nhận') }}</p>
           <p class="note">Mã lịch: {{ item.id }}</p>
           @if (item.resultNotes) { <p>Ghi chú: {{ item.resultNotes }}</p> }
-          @if (canClaim(item)) { <button type="button" class="primary" (click)="claim(item)" [disabled]="busy() !== null">{{ busy() === item.id ? 'Đang tiếp nhận...' : 'Tiếp nhận lịch' }}</button> }
+          @if (item.status === 'REQUESTED' && isManager()) {
+            <div class="actions"><button type="button" class="primary" (click)="claim(item)" [disabled]="busy() !== null || !canClaim(item) || cancelId() === item.id">Tiếp nhận lịch</button>
+            <button type="button" class="danger" (click)="askCancel(item)" [disabled]="busy() !== null || cancelId() === item.id">Hủy yêu cầu</button></div>
+            @if (!canClaim(item)) { <p class="note">Đã quá giờ bắt đầu hoặc thời gian không hợp lệ. Không thể tiếp nhận; hãy hủy yêu cầu nếu cần.</p> }
+          } @else if (canCancelManaged(item)) {
+            <button type="button" class="danger" (click)="askCancel(item)" [disabled]="busy() !== null || cancelId() === item.id">Hủy lịch xem</button>
+          }
+          @if (cancelId() === item.id) {
+            <div class="result-editor"><p>Bạn có chắc muốn hủy lịch này? Khách hàng sẽ nhận thông báo.</p><div class="actions">
+              <button type="button" class="secondary" (click)="cancelId.set(null)" [disabled]="busy() !== null">Quay lại</button>
+              <button type="button" class="danger" (click)="cancelManaged(item)" [disabled]="busy() !== null || !canCancelManaged(item)">{{ busy() === item.id ? 'Đang hủy...' : 'Xác nhận hủy' }}</button>
+            </div></div>
+          }
           @if (canManageResult(item) && !canFinish(item)) {
             <p class="note">Chưa đến giờ hẹn. Chưa thể cập nhật kết quả.</p>
           }
@@ -43,7 +59,7 @@
             } @else { <button type="button" class="secondary" (click)="openResult(item)" [disabled]="busy() !== null">Cập nhật kết quả</button> }
           }
         </article>
-      } @empty { <div class="panel empty"><h2>Không có lịch xem phù hợp</h2><p>Thay đổi bộ lọc hoặc tải lại danh sách.</p></div> }
+      } @empty { <div class="panel empty"><h2>{{ selectedViewingId() ? "Lịch không tồn tại hoặc không thuộc phạm vi quản lý" : "Không có lịch xem phù hợp" }}</h2><p>{{ selectedViewingId() ? "Bạn có thể quay lại danh sách lịch xem." : "Thay đổi bộ lọc hoặc tải lại danh sách." }}</p></div> }
     </div>
   }
 </div>
