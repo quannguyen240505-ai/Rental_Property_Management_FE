@@ -10,6 +10,7 @@ export interface DepositReceipt {
   roomId: string;
   customerId: string;
   collectedBy?: string;
+  evidenceUrl?: string | null;
   amount: number;
   paymentMethod: "CASH" | "BANK_TRANSFER";
   status: string;
@@ -61,6 +62,18 @@ export interface CreateReceipt {
   amount: number;
   paymentMethod: "CASH" | "BANK_TRANSFER";
   evidenceUrl: string | null;
+}
+/** Property collection eligibility; distinct from receipt rental eligibility. */
+export interface HoldCollectionEligibility {
+  holdId: string;
+  propertyId: string;
+  roomId: string;
+  customerId: string;
+  holdStatus: string;
+  roomStatus: string;
+  expiresAt: string;
+  eligible: boolean;
+  reason: string | null;
 }
 export interface ContractDepositTopup {
   id: string;
@@ -122,6 +135,11 @@ export class PaymentService {
     return this.http.get<DepositReceipt[]>("/api/deposit-receipts", {
       params: { holdId },
     });
+  }
+  holdEligibility(holdId: string) {
+    return this.http.get<HoldCollectionEligibility>(
+      `/api/room-holds/${encodeURIComponent(holdId)}/deposit-eligibility`,
+    );
   }
   create(body: CreateReceipt) {
     return this.http.post<DepositReceipt>("/api/deposit-receipts", body);

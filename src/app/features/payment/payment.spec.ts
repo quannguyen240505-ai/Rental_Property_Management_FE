@@ -64,7 +64,9 @@ describe("Payment integration", () => {
   });
   it("confirms only the selected receipt without editable receipt fields", () => {
     api.confirmCash("receipt").subscribe();
-    const req = http.expectOne("/api/deposit-receipts/receipt/customer-confirm");
+    const req = http.expectOne(
+      "/api/deposit-receipts/receipt/customer-confirm",
+    );
     expect(req.request.method).toBe("POST");
     expect(req.request.body).toEqual({});
     req.flush({ customerConfirmed: true });
@@ -113,7 +115,15 @@ describe("Payment form", () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: DemoDataService, useValue: { users: () => of([]) } },
-        { provide: AuthService, useValue: { role: () => "OWNER" } },
+        {
+          provide: AuthService,
+          useValue: {
+            role: () => "OWNER",
+            userId: () => "33333333-3333-4333-8333-333333333333",
+            token: () => "fixture-token",
+            activeSessionId: () => 1,
+          },
+        },
         { provide: PaymentService, useValue: api },
       ],
     });
@@ -139,7 +149,15 @@ describe("Payment form", () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: DemoDataService, useValue: { users: () => of([]) } },
-        { provide: AuthService, useValue: { role: () => "OWNER" } },
+        {
+          provide: AuthService,
+          useValue: {
+            role: () => "OWNER",
+            userId: () => "33333333-3333-4333-8333-333333333333",
+            token: () => "fixture-token",
+            activeSessionId: () => 1,
+          },
+        },
         { provide: PaymentService, useValue: api },
       ],
     });
