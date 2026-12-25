@@ -1,0 +1,320 @@
+<section class="panel">
+  <h2>Công tơ theo phòng</h2>
+  <app-room-picker
+    [propertyId]="room.propertyId"
+    [roomId]="room.roomId"
+    [disabled]="busy()"
+    (selection)="selection($event)"
+  />
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  @if (busy()) {
+    <p role="status">Đang xử lý…</p>
+  }
+  @if (history(); as data) {
+    <ul>
+      @for (meter of data.meters; track meter.id) {
+        <li>
+          {{ labels[meter.utilityType] }} · {{ meter.serialNumber }} · từ
+          {{ meter.installedAt | date: "dd/MM/yyyy HH:mm" : "+0700" }}
+        </li>
+      } @empty {
+        <li>Phòng chưa có công tơ đã đăng ký.</li>
+      }
+    </ul>
+    @if (owner()) {
+      <form #registrationForm="ngForm" (ngSubmit)="registerMeter()">
+        <fieldset class="fields" [disabled]="busy()">
+          <label
+            >Loại công tơ
+            <select name="utilityType" [(ngModel)]="register.utilityType">
+              <option value="ELECTRICITY">Điện</option>
+              <option value="WATER">Nước</option>
+            </select>
+          </label>
+          <label
+            >Số sê-ri
+            <input
+              name="serialNumber"
+              maxlength="100"
+              required
+              [(ngModel)]="register.serialNumber"
+            />
+          </label>
+          <label
+            >Lắp đặt lúc (giờ Việt Nam)
+            <input
+              type="datetime-local"
+              step="1"
+              name="installedAt"
+              required
+              [(ngModel)]="register.installedAt"
+            />
+          </label>
+          <div class="actions">
+            <button
+              type="submit"
+              [disabled]="
+                registrationForm.invalid || !register.serialNumber.trim()
+              "
+            >
+              Đăng ký công tơ đầu tiên
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    }
+  }
+</section>
+
+@if (history(); as data) {
+  @if (data.meters.length) {
+    <section class="panel">
+      <h2>{{ correction ? "Hiệu chỉnh chỉ số" : "Ghi chỉ số công tơ" }}</h2>
+      <p>Giờ Việt Nam (UTC+7). Chỉ số tại biên kỳ thuê được đo lúc 00:00.</p>
+      <form #readingForm="ngForm" (ngSubmit)="record()">
+        <fieldset class="fields" [disabled]="busy()">
+          @if (correction; as source) {
+            <p>
+              {{ serial(source.meterId) }} ·
+              {{ source.measuredAt | date: "dd/MM/yyyy HH:mm" : "+0700" }} ·
+              Phiên bản {{ source.revision }}
+            </p>
+          } @else {
+            <label
+              >Công tơ
+              <select name="meterId" required [(ngModel)]="meterId">
+                <option value="">Chọn công tơ</option>
+                @for (meter of data.meters; track meter.id) {
+                  <option [value]="meter.id">
+                    {{ labels[meter.utilityType] }} · {{ meter.serialNumber }}
+                  </option>
+                }
+              </select>
+            </label>
+            <label
+              >Thời điểm đo
+              <input
+                type="datetime-local"
+                step="1"
+                name="measuredAt"
+                required
+                [(ngModel)]="measuredAt"
+              />
+            </label>
+            <label class="check"
+              ><input
+                type="checkbox"
+                name="replacement"
+                [(ngModel)]="replacement"
+              />
+              Thay công tơ
+            </label>
+          }
+          <label
+            >{{
+              replacement || correction?.replacementMeterId
+                ? "Chỉ số cuối công tơ cũ"
+                : "Chỉ số"
+            }}
+            <input
+              type="number"
+              name="readingValue"
+              min="0"
+              max="999999999.999"
+              step="0.001"
+              required
+              [(ngModel)]="value"
+            />
+          </label>
+          @if (replacement) {
+            <label
+              >Số sê-ri công tơ mới
+              <input
+                name="replacementSerial"
+                maxlength="100"
+                required
+                [(ngModel)]="replacementSerialNumber"
+              />
+            </label>
+          }
+          @if (replacement || correction?.replacementMeterId) {
+            <label
+              >Chỉ số đầu công tơ mới
+              <input
+                type="number"
+                name="initialValue"
+                min="0"
+                max="999999999.999"
+                step="0.001"
+                required
+                [(ngModel)]="replacementInitialValue"
+              />
+            </label>
+          }
+          @if (replacement || correction) {
+            <label
+              >Lý do
+              <input
+                name="reason"
+                maxlength="500"
+                required
+                [(ngModel)]="reason"
+              />
+            </label>
+          }
+          <label
+            >Ảnh minh chứng (JPG hoặc PNG)
+            <input
+              type="file"
+              accept="image/jpeg,image/png"
+              (change)="selectImage($any($event.target))"
+            />
+            @if (image) {
+              <span>{{ image.name }}</span>
+            }
+          </label>
+          <div class="actions">
+            <button
+              type="submit"
+              class="primary"
+              [disabled]="readingForm.invalid || !image"
+            >
+              Lưu chỉ số
+            </button>
+            @if (correction) {
+              <button type="button" (click)="resetReading()">
+                Thoát hiệu chỉnh
+              </button>
+            }
+          </div>
+        </fieldset>
+      </form>
+    </section>
+  }
+
+  <section class="panel">
+    <h2>Lịch sử chỉ số</h2>
+    <div class="actions">
+      <label
+        >Ngày tại biên kỳ
+        <input type="date" [(ngModel)]="boundaryDate" [disabled]="busy()" />
+      </label>
+      <button type="button" [disabled]="busy()" (click)="load()">
+        Tra cứu
+      </button>
+    </div>
+    @if (disputedReading; as disputed) {
+      <div class="actions">
+        <label
+          >Lý do tranh chấp · {{ serial(disputed.meterId) }}
+          <input
+            maxlength="500"
+            [(ngModel)]="disputeReason"
+            [disabled]="busy()"
+          />
+        </label>
+        <button
+          type="button"
+          [disabled]="busy() || !disputeReason.trim()"
+          (click)="decide(disputed, 'DISPUTE')"
+        >
+          Lưu tranh chấp
+        </button>
+        <button
+          type="button"
+          [disabled]="busy()"
+          (click)="disputedReading = null"
+        >
+          Hủy
+        </button>
+      </div>
+    }
+    @if (data.readings.length) {
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Công tơ</th>
+              <th>Đo lúc (UTC+7)</th>
+              <th>Ghi lúc (UTC+7)</th>
+              <th>Chỉ số</th>
+              <th>Xác minh</th>
+              <th>Bằng chứng</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (reading of data.readings; track reading.id) {
+              <tr>
+                <td>{{ serial(reading.meterId) }}</td>
+                <td>
+                  {{
+                    reading.measuredAt | date: "dd/MM/yyyy HH:mm:ss" : "+0700"
+                  }}
+                </td>
+                <td>
+                  {{
+                    reading.recordedAt | date: "dd/MM/yyyy HH:mm:ss" : "+0700"
+                  }}
+                </td>
+                <td>
+                  {{ reading.value | number: "1.0-3" }}
+                  @if (reading.replacementMeterId; as newMeter) {
+                    <br />{{ serial(newMeter) }} ·
+                    {{ reading.replacementInitialValue | number: "1.0-3" }}
+                  }
+                </td>
+                <td>
+                  {{ labels[reading.status] }} · phiên bản
+                  {{ reading.revision }}
+                  @if (!reading.current) {
+                    <br />Đã có bản hiệu chỉnh
+                  }
+                  @if (reading.disputeReason || reading.reason) {
+                    <br />{{ reading.disputeReason || reading.reason }}
+                  }
+                </td>
+                <td>
+                  <app-meter-evidence [evidenceUrl]="reading.evidenceUrl" />
+                </td>
+                <td>
+                  @if (owner() && reading.current) {
+                    @if (reading.status === "PENDING") {
+                      <button
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="decide(reading, 'VERIFY')"
+                      >
+                        Xác minh
+                      </button>
+                    }
+                    @if (reading.status !== "DISPUTED") {
+                      <button
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="disputedReading = reading; disputeReason = ''"
+                      >
+                        Đánh dấu tranh chấp
+                      </button>
+                    }
+                    <button
+                      type="button"
+                      [disabled]="busy()"
+                      (click)="correct(reading)"
+                    >
+                      Hiệu chỉnh
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p>Chưa có chỉ số phù hợp.</p>
+    }
+  </section>
+}

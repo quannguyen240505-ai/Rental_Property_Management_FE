@@ -43,10 +43,18 @@ const STAFF_LEASING: NavigationGroup = {
   label: "Cho thuê",
   links: [{ path: "/viewings/manage", label: "Lịch xem phòng" }],
 };
+const PAYMENT_LINKS: readonly NavigationLink[] = [
+  { path: "/payments/deposit-receipts", label: "Phiếu thu cọc" },
+  { path: "/payments/cash-handovers", label: "Bàn giao tiền mặt" },
+];
 const STAFF_FINANCE: NavigationGroup = {
   id: "finance",
   label: "Tài chính",
-  links: [{ path: "/pricing", label: "Bảng giá khu trọ" }, { path: "/payments/deposit-receipts", label: "Phiếu thu cọc" }],
+  links: [
+    { path: "/staff/billing", label: "Hóa đơn & điện nước" },
+    { path: "/pricing", label: "Bảng giá khu trọ" },
+    ...PAYMENT_LINKS,
+  ],
 };
 const OWNER_GROUPS: readonly NavigationGroup[] = [
   {
@@ -64,7 +72,12 @@ const OWNER_GROUPS: readonly NavigationGroup[] = [
   },
   {
     ...STAFF_FINANCE,
-    links: [{ path: "/owner/billing", label: "Hóa đơn & điện nước" }, ...STAFF_FINANCE.links],
+    links: [
+      { path: "/owner/billing", label: "Hóa đơn & điện nước" },
+      { path: "/pricing", label: "Bảng giá khu trọ" },
+      { path: "/owner/settlements", label: "Quyết toán trả phòng" },
+      ...PAYMENT_LINKS,
+    ],
   },
 ];
 const STAFF_GROUPS = [STAFF_LEASING, STAFF_FINANCE];
@@ -77,12 +90,15 @@ const VIEWING_HISTORY_LINK: NavigationLink = {
 const ROLE_LINKS = new Map<string, readonly NavigationLink[]>([
   ["OWNER", [{ path: "/owner", label: "Tổng quan", exact: true }]],
   ["TENANT", [
-    { path: "/tenant", label: "Tổng quan" },
+    { path: "/tenant", label: "Tổng quan", exact: true },
+    { path: "/tenant/invoices", label: "Hóa đơn của tôi" },
+    { path: "/payments/receipts/me", label: "Biên nhận tiền cọc" },
     VIEWING_HISTORY_LINK,
   ]],
   ["CUSTOMER", [
     { path: "/rooms", label: "Tìm phòng" },
     { path: "/profile", label: "Hồ sơ" },
+    { path: "/payments/receipts/me", label: "Biên nhận tiền cọc" },
     VIEWING_HISTORY_LINK,
   ]],
 ]);

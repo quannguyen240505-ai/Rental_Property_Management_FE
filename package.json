@@ -17,6 +17,7 @@
     "@angular/platform-browser": "^20.3.0",
     "@angular/router": "^20.3.0",
     "markdown-it": "^15.0.3",
+    "qrcode": "1.5.4",
     "rxjs": "~7.8.2",
     "tslib": "^2.8.1",
     "zone.js": "~0.15.1"
@@ -26,9 +27,24 @@
     "@angular/build": "^20.3.43",
     "@angular/cli": "^20.3.0",
     "@angular/compiler-cli": "^20.3.0",
+    "@types/qrcode": "1.5.6",
     "jsdom": "^26.1.0",
     "prettier": "^3.10.1",
     "typescript": "~5.9.2",
     "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "@angular/build": {
+      "vite": "^7.3.8",
+      "semver": "^7.8.6"
+    },
+    "@angular-devkit/build-angular": {
+      "http-proxy-middleware": "^3.0.11",
+      "semver": "^7.8.6",
+      "terser": "^5.51.4"
+    },
+    "@angular/cli": {
+      "semver": "^7.8.6"
+    }
   }
 }

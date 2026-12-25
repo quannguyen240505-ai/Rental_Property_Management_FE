@@ -23,6 +23,7 @@ export class AuthService {
   readonly token = signal<string | null>(sessionStorage.getItem("accessToken"));
 
   readonly role = signal<string | null>(sessionStorage.getItem("role"));
+  readonly userId = signal<string | null>(sessionStorage.getItem("userId"));
 
   private readonly expiresAt = signal<string | null>(
     sessionStorage.getItem("expiresAt"),
@@ -62,12 +63,14 @@ export class AuthService {
     sessionStorage.setItem("accessToken", response.accessToken);
     sessionStorage.setItem("role", response.role);
     sessionStorage.setItem("expiresAt", response.expiresAt);
+    sessionStorage.setItem("userId", response.userId);
 
     localStorage.removeItem("accessToken");
     localStorage.removeItem("role");
 
     this.token.set(response.accessToken);
     this.role.set(response.role);
+    this.userId.set(response.userId);
     this.expiresAt.set(response.expiresAt);
     this.sessionVersion.update((version) => version + 1);
 
@@ -146,13 +149,14 @@ export class AuthService {
   // Xóa trạng thái đăng nhập phía trình duyệt.
   logout(): void {
     this.clearExpiryTimer();
-    for (const key of ["accessToken", "role", "expiresAt"]) {
+    for (const key of ["accessToken", "role", "expiresAt", "userId"]) {
       sessionStorage.removeItem(key);
       localStorage.removeItem(key);
     }
 
     this.token.set(null);
     this.role.set(null);
+    this.userId.set(null);
     this.expiresAt.set(null);
   }
 }
