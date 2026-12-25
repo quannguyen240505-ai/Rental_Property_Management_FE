@@ -33,8 +33,8 @@
         </select>
         @if (roomId && !selectionBusy() && !holds().length) {
           <p>
-            Phòng chưa có lượt giữ phòng. Hoàn tất lịch xem và tạo giữ phòng
-            trong Property trước.
+            Không có giữ phòng đủ điều kiện thu cọc mới. Có thể tra cứu phiếu
+            thu lịch sử bên dưới.
           </p>
         }
         @if (selectionError()) {
@@ -84,7 +84,7 @@
             selectionBusy() ||
             createForm.invalid ||
             receipts().length > 0 ||
-            !holdId
+            !canCollect()
           "
         >
           Tạo phiếu thu
@@ -94,6 +94,22 @@
     <section class="panel" aria-labelledby="verify-title">
       <span class="step">02 · KIỂM TRA & XÁC MINH</span>
       <h2 id="verify-title">Tra cứu phiếu thu</h2>
+      <label for="history-hold">Giữ phòng lịch sử</label>
+      <select
+        id="history-hold"
+        name="historyHold"
+        [ngModel]="historyHoldId"
+        (ngModelChange)="selectHold($event, true)"
+        [disabled]="busy() || selectionBusy()"
+      >
+        <option value="">Chọn giữ phòng để tra cứu</option>
+        @for (h of historicalHolds(); track h.id) {
+          <option [value]="h.id">
+            {{ customers()[h.customerId] || "Khách giữ phòng" }} —
+            {{ h.status }}
+          </option>
+        }
+      </select>
       <p>
         Chọn khu trọ, phòng và khách giữ phòng. Phiếu đã tạo sẽ xuất hiện tự
         động.
@@ -265,14 +281,27 @@
         <dt>Người thu</dt>
         <dd>{{ item.collectedBy }}</dd>
         <dt>Phương thức thu</dt>
-        <dd>{{ item.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản" }}</dd>
+        <dd>
+          {{ item.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản" }}
+        </dd>
       </dl>
       @if (auth.role() === "OWNER") {
-        <button type="button" [disabled]="busy()" (click)="loadHistory(item.id)">Lịch sử phiếu</button>
+        <button
+          type="button"
+          [disabled]="busy()"
+          (click)="loadHistory(item.id)"
+        >
+          Lịch sử phiếu
+        </button>
         @if (audit(); as entries) {
           @for (entry of entries; track $index) {
-            <p>{{ entry.reason }} · {{ entry.changedBy }} · {{ entry.changedAt }} UTC</p>
-          } @empty { <p>Chưa có sự kiện.</p> }
+            <p>
+              {{ entry.reason }} · {{ entry.changedBy }} ·
+              {{ entry.changedAt }} UTC
+            </p>
+          } @empty {
+            <p>Chưa có sự kiện.</p>
+          }
         }
       }
     </section>

@@ -10,10 +10,20 @@ import {
 import { DemoDataService, Hold } from "../../shared/demo-data.service";
 import { ActivatedRoute } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { finalize, Observable } from "rxjs";
+import {
+  catchError,
+  EMPTY,
+  finalize,
+  forkJoin,
+  map,
+  Observable,
+  of,
+  switchMap,
+} from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import {
   DepositReceipt,
+  HoldCollectionEligibility,
   ReceiptAudit,
   RentalEligibility,
   PaymentService,
@@ -39,6 +49,9 @@ export class DepositReceiptsComponent {
   private readonly route = inject(ActivatedRoute);
   private data = inject(DemoDataService);
   readonly holds = signal<Hold[]>([]);
+  readonly historicalHolds = signal<Hold[]>([]);
+  private collectionEligibility = new Map<string, HoldCollectionEligibility>();
+  historyHoldId = "";
   readonly receipts = signal<DepositReceipt[]>([]);
   readonly audit = signal<ReceiptAudit[] | null>(null);
   readonly selectionError = signal("");
@@ -65,13 +78,56 @@ export class DepositReceiptsComponent {
   }
   roomId = "";
   propertyId = "";
+  ngOnInit() {
+    const id = this.holdId.trim();
+    if (!this.validId(id)) return;
+    this.selectHold(id);
+    const version = this.selectionVersion;
+    this.service
+      .holdEligibility(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (eligibility) => {
+          if (version !== this.selectionVersion) return;
+          this.rememberEligibility(id, eligibility);
+          if (
+            eligibility?.holdId === id &&
+            eligibility.propertyId &&
+            eligibility.roomId &&
+            eligibility.customerId
+          ) {
+            const hold: Hold = {
+              id,
+              propertyId: eligibility.propertyId,
+              roomId: eligibility.roomId,
+              customerId: eligibility.customerId,
+              status: eligibility.holdStatus,
+              expiresAt: eligibility.expiresAt,
+            };
+            this.historicalHolds.set([hold]);
+            if (this.canCollect(id, eligibility)) this.holds.set([hold]);
+          }
+          if (!this.canCollect(id, eligibility)) this.rejectCollection(id);
+        },
+        error: () => {
+          if (version === this.selectionVersion)
+            this.selectionError.set(
+              "Không kiểm tra được giữ phòng từ liên kết. Vui lòng chọn phòng để kiểm tra lại trước khi thu cọc.",
+            );
+        },
+      });
+  }
   selectRoom(s: RoomSelection) {
+    if (this.busy()) return;
     const version = ++this.selectionVersion;
     this.propertyId = s.propertyId;
     this.roomId = s.roomId;
     this.holdId = "";
+    this.historyHoldId = "";
     this.receiptId = "";
     this.holds.set([]);
+    this.historicalHolds.set([]);
+    this.collectionEligibility.clear();
     this.receipts.set([]);
     this.receipt.set(null);
     this.audit.set(null);
@@ -83,11 +139,46 @@ export class DepositReceiptsComponent {
     if (!s.roomId) return;
     this.data
       .holds(s.propertyId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        switchMap((rows) => {
+          if (version !== this.selectionVersion) return EMPTY;
+          const history = rows.filter((h) => h.roomId === s.roomId);
+          this.historicalHolds.set(history);
+          const pending = history.filter(
+            (h) => h.status === "PENDING_VERIFICATION",
+          );
+          return pending.length
+            ? forkJoin(
+                pending.map((hold) =>
+                  this.service.holdEligibility(hold.id).pipe(
+                    map((eligibility) => ({ hold, eligibility })),
+                    catchError(() => of({ hold, eligibility: null })),
+                  ),
+                ),
+              )
+            : of([]);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
         next: (rows) => {
           if (version !== this.selectionVersion) return;
-          this.holds.set(rows.filter((h) => h.roomId === s.roomId));
+          rows.forEach(({ hold, eligibility }) => {
+            if (eligibility) this.rememberEligibility(hold.id, eligibility);
+          });
+          this.holds.set(
+            rows
+              .filter(
+                ({ hold, eligibility }) =>
+                  eligibility && this.canCollect(hold.id, eligibility),
+              )
+              .map(({ hold }) => hold),
+          );
+          if (rows.some(({ eligibility }) => !eligibility)) {
+            this.selectionError.set(
+              "Không kiểm tra được điều kiện của một số giữ phòng. Vui lòng chọn lại phòng để tải lại.",
+            );
+          }
           this.selectionBusy.set(false);
         },
         error: () => {
@@ -99,9 +190,11 @@ export class DepositReceiptsComponent {
         },
       });
   }
-  selectHold(id: string) {
+  selectHold(id: string, historical = false) {
+    if (this.busy()) return;
     const version = ++this.selectionVersion;
-    this.holdId = id;
+    this.holdId = historical ? "" : id;
+    this.historyHoldId = historical ? id : "";
     this.receiptId = "";
     this.receipts.set([]);
     this.receipt.set(null);
@@ -175,8 +268,91 @@ export class DepositReceiptsComponent {
       value.trim(),
     );
   }
+  private rememberEligibility(
+    id: string,
+    eligibility: HoldCollectionEligibility,
+  ) {
+    this.collectionEligibility.set(id, eligibility);
+    this.historicalHolds.update((rows) =>
+      rows.map((hold) =>
+        eligibility?.holdId === id &&
+        hold.id === id &&
+        hold.propertyId === eligibility.propertyId &&
+        hold.roomId === eligibility.roomId &&
+        hold.customerId === eligibility.customerId
+          ? {
+              ...hold,
+              status: eligibility.holdStatus,
+              expiresAt: eligibility.expiresAt,
+            }
+          : hold,
+      ),
+    );
+  }
+  canCollect(
+    id = this.holdId.trim(),
+    eligibility = this.collectionEligibility.get(id),
+  ) {
+    const hold = this.historicalHolds().find((h) => h.id === id);
+    return (
+      !!eligibility &&
+      eligibility.holdId === id &&
+      eligibility.eligible === true &&
+      eligibility.holdStatus === "PENDING_VERIFICATION" &&
+      eligibility.roomStatus === "RESERVED_PENDING" &&
+      !!eligibility.propertyId &&
+      !!eligibility.roomId &&
+      !!eligibility.customerId &&
+      (!this.propertyId || eligibility.propertyId === this.propertyId) &&
+      (!this.roomId || eligibility.roomId === this.roomId) &&
+      (!hold ||
+        (hold.status === "PENDING_VERIFICATION" &&
+          hold.propertyId === eligibility.propertyId &&
+          hold.roomId === eligibility.roomId &&
+          hold.customerId === eligibility.customerId)) &&
+      Date.parse(eligibility.expiresAt) > Date.now()
+    );
+  }
+  private rejectCollection(id: string) {
+    this.holds.update((rows) => rows.filter((h) => h.id !== id));
+    if (this.holdId.trim() === id) this.holdId = "";
+    this.error.set(
+      "Giữ phòng không còn đủ điều kiện thu cọc. Vui lòng chọn giữ phòng hợp lệ khác; hệ thống không tự gửi lại yêu cầu thu tiền.",
+    );
+  }
+  private refreshRejectedHold(id: string) {
+    const version = this.selectionVersion;
+    const previous = this.collectionEligibility.get(id);
+    if (previous)
+      this.collectionEligibility.set(id, { ...previous, eligible: false });
+    this.rejectCollection(id);
+    this.selectionBusy.set(true);
+    this.service
+      .holdEligibility(id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          if (version === this.selectionVersion) this.selectionBusy.set(false);
+        }),
+      )
+      .subscribe({
+        next: (eligibility) => {
+          if (version !== this.selectionVersion) return;
+          this.rememberEligibility(id, eligibility);
+          const hold = this.historicalHolds().find((h) => h.id === id);
+          if (hold && this.canCollect(id, eligibility))
+            this.holds.update((rows) => [...rows, hold]);
+        },
+        error: () => {
+          if (version === this.selectionVersion)
+            this.selectionError.set(
+              "Không tải lại được điều kiện giữ phòng. Vui lòng chọn lại phòng để kiểm tra trước khi thu cọc.",
+            );
+        },
+      });
+  }
   create() {
-    if (this.busy()) return;
+    if (this.busy() || this.selectionBusy()) return;
     if (
       !this.validId(this.holdId) ||
       !Number.isSafeInteger(this.amount) ||
@@ -189,13 +365,32 @@ export class DepositReceiptsComponent {
       this.error.set("Đường dẫn chứng từ tối đa 500 ký tự.");
       return;
     }
+    const id = this.holdId.trim();
+    const knownHold = this.historicalHolds().find((h) => h.id === id);
+    if (
+      (knownHold && knownHold.status !== "PENDING_VERIFICATION") ||
+      (this.collectionEligibility.has(id) && !this.canCollect(id))
+    ) {
+      this.rejectCollection(id);
+      return;
+    }
+    const request = {
+      holdId: this.holdId.trim(),
+      amount: this.amount!,
+      paymentMethod: this.method,
+      evidenceUrl: this.evidenceUrl.trim() || null,
+    };
     this.run(
-      this.service.create({
-        holdId: this.holdId.trim(),
-        amount: this.amount!,
-        paymentMethod: this.method,
-        evidenceUrl: this.evidenceUrl.trim() || null,
-      }),
+      this.service.holdEligibility(id).pipe(
+        switchMap((eligibility) => {
+          this.rememberEligibility(id, eligibility);
+          if (!this.canCollect(id, eligibility)) {
+            this.rejectCollection(id);
+            return EMPTY;
+          }
+          return this.service.create(request);
+        }),
+      ),
       (data) => {
         this.receipts.set([data]);
         this.receipt.set(data);
@@ -204,6 +399,21 @@ export class DepositReceiptsComponent {
         this.message.set(
           "Đã ghi nhận phiếu thu. Kiểm tra trạng thái bên dưới.",
         );
+      },
+      (error) => {
+        if (
+          error.status === 409 &&
+          [
+            "INVALID_HOLD_STATUS",
+            "INVALID_ROOM_STATUS",
+            "HOLD_EXPIRED",
+            "HOLD_NOT_ELIGIBLE",
+          ].includes(error.error?.code)
+        ) {
+          this.refreshRejectedHold(id);
+          return true;
+        }
+        return false;
       },
     );
   }
@@ -254,7 +464,11 @@ export class DepositReceiptsComponent {
     this.error.set("Nhập Receipt ID hợp lệ.");
     return false;
   }
-  private run<T>(source: Observable<T>, success: (data: T) => void) {
+  private run<T>(
+    source: Observable<T>,
+    success: (data: T) => void,
+    handledError?: (error: any) => boolean,
+  ) {
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
@@ -266,6 +480,7 @@ export class DepositReceiptsComponent {
       .subscribe({
         next: success,
         error: (error) => {
+          if (handledError?.(error)) return;
           const code = error.error?.code;
           const messages: Record<string, string> = {
             FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
