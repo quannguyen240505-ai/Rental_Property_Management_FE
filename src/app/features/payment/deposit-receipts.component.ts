@@ -23,11 +23,20 @@ import {
 import { AuthService } from "../../core/auth/auth.service";
 import {
   DepositReceipt,
+  CreateReceipt,
   HoldCollectionEligibility,
   ReceiptAudit,
   RentalEligibility,
   PaymentService,
 } from "./payment.service";
+
+interface ReceiptCollectionAttempt {
+  request: Readonly<CreateReceipt>;
+  propertyId: string;
+  roomId: string;
+  customerId: string;
+  collectorId: string | null;
+}
 
 @Component({
   standalone: true,
@@ -57,6 +66,7 @@ export class DepositReceiptsComponent {
   readonly selectionError = signal("");
   readonly selectionBusy = signal(false);
   readonly approved = signal(false);
+  readonly unresolvedCollection = signal<ReceiptCollectionAttempt | null>(null);
   readonly money = formatVnd;
   private selectionVersion = 0;
   readonly customers = signal<Record<string, string>>({});
@@ -351,8 +361,64 @@ export class DepositReceiptsComponent {
         },
       });
   }
+  private unknownCollectionResult() {
+    this.error.set(
+      "Chưa xác định được kết quả khoản thu. Hãy kiểm tra lại khoản thu chưa rõ kết quả hoặc liên hệ quản lý; không tạo phiếu mới và không tự gửi lại yêu cầu thu tiền.",
+    );
+  }
+  reconcileCollection() {
+    const attempt = this.unresolvedCollection();
+    if (!attempt || this.busy() || this.selectionBusy()) return;
+    this.run(
+      this.service.byHold(attempt.request.holdId),
+      (rows) => {
+        const receipt =
+          Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+        if (
+          !receipt ||
+          typeof receipt.id !== "string" ||
+          !this.validId(receipt.id) ||
+          receipt.holdId !== attempt.request.holdId ||
+          receipt.propertyId !== attempt.propertyId ||
+          receipt.roomId !== attempt.roomId ||
+          receipt.customerId !== attempt.customerId ||
+          !attempt.collectorId ||
+          receipt.collectedBy !== attempt.collectorId ||
+          receipt.amount !== attempt.request.amount ||
+          receipt.paymentMethod !== attempt.request.paymentMethod ||
+          (receipt.evidenceUrl ?? null) !== attempt.request.evidenceUrl
+        ) {
+          this.unknownCollectionResult();
+          return;
+        }
+        this.unresolvedCollection.set(null);
+        this.holdId = "";
+        this.historyHoldId = attempt.request.holdId;
+        this.receipts.set([receipt]);
+        this.receipt.set(receipt);
+        this.receiptId = receipt.id;
+        this.amount = receipt.amount;
+        this.method = receipt.paymentMethod;
+        this.eligibility.set(null);
+        this.audit.set(null);
+        this.confirmVerification.set(false);
+        this.approved.set(false);
+        this.message.set(
+          "Đã tìm thấy phiếu thu gốc. Kết quả được tra cứu bằng GET; không gửi lại yêu cầu thu tiền.",
+        );
+      },
+      () => {
+        this.unknownCollectionResult();
+        return true;
+      },
+    );
+  }
   create() {
     if (this.busy() || this.selectionBusy()) return;
+    if (this.unresolvedCollection()) {
+      this.unknownCollectionResult();
+      return;
+    }
     if (
       !this.validId(this.holdId) ||
       !Number.isSafeInteger(this.amount) ||
@@ -380,6 +446,7 @@ export class DepositReceiptsComponent {
       paymentMethod: this.method,
       evidenceUrl: this.evidenceUrl.trim() || null,
     };
+    let submitted = false;
     this.run(
       this.service.holdEligibility(id).pipe(
         switchMap((eligibility) => {
@@ -388,10 +455,19 @@ export class DepositReceiptsComponent {
             this.rejectCollection(id);
             return EMPTY;
           }
+          submitted = true;
+          this.unresolvedCollection.set({
+            request,
+            propertyId: eligibility.propertyId,
+            roomId: eligibility.roomId,
+            customerId: eligibility.customerId,
+            collectorId: this.auth.userId?.() ?? null,
+          });
           return this.service.create(request);
         }),
       ),
       (data) => {
+        this.unresolvedCollection.set(null);
         this.receipts.set([data]);
         this.receipt.set(data);
         this.receiptId = data.id;
@@ -401,6 +477,15 @@ export class DepositReceiptsComponent {
         );
       },
       (error) => {
+        if (submitted) {
+          const definitiveRejection =
+            error.status >= 400 && error.status < 500 && error.status !== 408;
+          if (!definitiveRejection) {
+            this.unknownCollectionResult();
+            return true;
+          }
+          this.unresolvedCollection.set(null);
+        }
         if (
           error.status === 409 &&
           [

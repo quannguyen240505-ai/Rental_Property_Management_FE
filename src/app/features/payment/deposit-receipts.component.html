@@ -82,6 +82,7 @@
           [disabled]="
             busy() ||
             selectionBusy() ||
+            unresolvedCollection() ||
             createForm.invalid ||
             receipts().length > 0 ||
             !canCollect()
@@ -90,6 +91,23 @@
           Tạo phiếu thu
         </button>
       </form>
+      @if (unresolvedCollection(); as attempt) {
+        <div role="status">
+          <p>
+            Đang xác định kết quả khoản thu
+            {{ money(attempt.request.amount) }} đ. Kiểm tra phiếu thu gốc trước
+            khi thực hiện khoản thu khác.
+          </p>
+          <button
+            type="button"
+            class="secondary"
+            (click)="reconcileCollection()"
+            [disabled]="busy() || selectionBusy()"
+          >
+            Kiểm tra khoản thu chưa rõ kết quả
+          </button>
+        </div>
+      }
     </section>
     <section class="panel" aria-labelledby="verify-title">
       <span class="step">02 · KIỂM TRA & XÁC MINH</span>

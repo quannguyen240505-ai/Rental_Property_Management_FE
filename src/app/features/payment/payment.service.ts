@@ -10,6 +10,7 @@ export interface DepositReceipt {
   roomId: string;
   customerId: string;
   collectedBy?: string;
+  evidenceUrl?: string | null;
   amount: number;
   paymentMethod: "CASH" | "BANK_TRANSFER";
   status: string;
