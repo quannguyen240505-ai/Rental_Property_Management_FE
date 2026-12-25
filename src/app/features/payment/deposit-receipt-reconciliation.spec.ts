@@ -52,6 +52,7 @@ describe("Lost receipt response reconciliation", () => {
   let postCount: number;
   let consumed: boolean;
   beforeEach(async () => {
+    localStorage.clear();
     serverReceipt = null;
     postCount = 0;
     consumed = false;
@@ -63,7 +64,12 @@ describe("Lost receipt response reconciliation", () => {
         provideRouter([]),
         {
           provide: AuthService,
-          useValue: { role: () => "OWNER", userId: () => collector },
+          useValue: {
+            role: () => "OWNER",
+            userId: () => collector,
+            token: () => "fixture-token",
+            activeSessionId: () => 1,
+          },
         },
         { provide: PropertyService, useValue: { list: () => of([]) } },
         {
@@ -90,7 +96,10 @@ describe("Lost receipt response reconciliation", () => {
     http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
   });
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
+  });
   function loseResponse(failure: string | number = "error") {
     component.selectRoom({ propertyId: "p", roomId: "r" } as any);
     http.expectOne(endpoint).flush(eligible());
@@ -167,11 +176,17 @@ describe("Lost receipt response reconciliation", () => {
     component.method = "BANK_TRANSFER";
     component.evidenceUrl = "changed";
     component.create();
-    expect(component.unresolvedCollection()?.request).toEqual({
+    const intent = component.unresolvedCollection()!;
+    expect({
+      holdId: intent.holdId,
+      amount: intent.amount,
+      paymentMethod: intent.paymentMethod,
+      evidenceHash: intent.evidenceHash,
+    }).toEqual({
       holdId,
       amount: 1000,
       paymentMethod: "CASH",
-      evidenceUrl: null,
+      evidenceHash: null,
     });
     expect(component.error()).toContain("Chưa xác định");
     http.expectNone((req) => req.method === "POST");
@@ -193,7 +208,7 @@ describe("Lost receipt response reconciliation", () => {
     loseResponse();
     lookup().flush([]);
     expect(component.error()).toContain("Chưa xác định");
-    expect(component.unresolvedCollection()?.request.amount).toBe(1000);
+    expect(component.unresolvedCollection()?.amount).toBe(1000);
     expect(component.receipt()).toBeNull();
     component.create();
     http.expectNone((req) => req.method === "POST");

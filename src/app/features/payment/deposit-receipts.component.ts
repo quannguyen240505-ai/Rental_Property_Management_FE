@@ -1,5 +1,13 @@
 import { CommonModule } from "@angular/common";
-import { Component, DestroyRef, inject, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { VndMoneyDirective, formatVnd } from "../../shared/vnd-money.directive";
@@ -19,6 +27,7 @@ import {
   Observable,
   of,
   switchMap,
+  Subscription,
 } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import {
@@ -29,14 +38,12 @@ import {
   RentalEligibility,
   PaymentService,
 } from "./payment.service";
-
-interface ReceiptCollectionAttempt {
-  request: Readonly<CreateReceipt>;
-  propertyId: string;
-  roomId: string;
-  customerId: string;
-  collectorId: string | null;
-}
+import {
+  evidenceFingerprint,
+  principalUuid,
+  ReceiptIntent,
+  ReceiptIntentStore,
+} from "./receipt-intent.store";
 
 @Component({
   standalone: true,
@@ -57,6 +64,7 @@ export class DepositReceiptsComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private data = inject(DemoDataService);
+  private readonly intentStore = inject(ReceiptIntentStore);
   readonly holds = signal<Hold[]>([]);
   readonly historicalHolds = signal<Hold[]>([]);
   private collectionEligibility = new Map<string, HoldCollectionEligibility>();
@@ -66,11 +74,24 @@ export class DepositReceiptsComponent {
   readonly selectionError = signal("");
   readonly selectionBusy = signal(false);
   readonly approved = signal(false);
-  readonly unresolvedCollection = signal<ReceiptCollectionAttempt | null>(null);
+  private readonly savedIntent = signal<ReceiptIntent | null>(null);
+  readonly unresolvedCollection = computed(() =>
+    this.savedIntent()?.principalId === this.principal()
+      ? this.savedIntent()
+      : null,
+  );
+  readonly intentStorageError = signal(false);
   readonly money = formatVnd;
   private selectionVersion = 0;
   readonly customers = signal<Record<string, string>>({});
+  private observedSession = this.sessionSignature();
+  private request?: Subscription;
   constructor() {
+    this.restoreIntent();
+    effect(() => {
+      const session = this.sessionSignature();
+      untracked(() => this.syncSession(session));
+    });
     if (this.auth.role() === "OWNER")
       this.data
         .users()
@@ -88,7 +109,85 @@ export class DepositReceiptsComponent {
   }
   roomId = "";
   propertyId = "";
+  private principal() {
+    const id = this.auth.userId?.();
+    return principalUuid(id) &&
+      this.auth.token?.() &&
+      this.auth.activeSessionId?.() !== null &&
+      ["OWNER", "STAFF"].includes(this.auth.role() ?? "")
+      ? id.toLowerCase()
+      : null;
+  }
+  private sessionSignature() {
+    const id = this.principal();
+    return id
+      ? JSON.stringify([
+          id,
+          this.auth.token(),
+          this.auth.role(),
+          this.auth.activeSessionId?.(),
+        ])
+      : null;
+  }
+  private restoreIntent() {
+    const principal = this.principal();
+    if (!principal) {
+      this.savedIntent.set(null);
+      this.intentStorageError.set(false);
+      return;
+    }
+    const state = this.intentStore.read(principal);
+    this.savedIntent.set(state.intent);
+    this.intentStorageError.set(state.blocked);
+  }
+  private syncSession(session = this.sessionSignature()) {
+    if (session !== this.observedSession) {
+      this.observedSession = session;
+      ++this.selectionVersion;
+      this.request?.unsubscribe();
+      this.busy.set(false);
+      this.selectionBusy.set(false);
+      this.holdId = "";
+      this.historyHoldId = "";
+      this.receiptId = "";
+      this.roomId = "";
+      this.propertyId = "";
+      this.amount = null;
+      this.evidenceUrl = "";
+      this.holds.set([]);
+      this.historicalHolds.set([]);
+      this.collectionEligibility.clear();
+      this.receipts.set([]);
+      this.receipt.set(null);
+      this.audit.set(null);
+      this.eligibility.set(null);
+      this.customers.set({});
+      this.confirmVerification.set(false);
+      this.approved.set(false);
+      this.error.set("");
+      this.message.set("");
+      this.selectionError.set("");
+      this.restoreIntent();
+    }
+    return session !== null;
+  }
+  private selectionCurrent(version: number, session: string | null) {
+    return (
+      version === this.selectionVersion && session === this.sessionSignature()
+    );
+  }
+  private resolveIntent(intent: ReceiptIntent) {
+    if (!this.intentStore.resolve(intent)) {
+      this.intentStorageError.set(true);
+      this.unknownCollectionResult();
+      return false;
+    }
+    this.restoreIntent();
+    return true;
+  }
   ngOnInit() {
+    if (!this.syncSession()) return;
+    const session = this.sessionSignature();
     const id = this.holdId.trim();
     if (!this.validId(id)) return;
     this.selectHold(id);
@@ -98,7 +197,7 @@ export class DepositReceiptsComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (eligibility) => {
-          if (version !== this.selectionVersion) return;
+          if (!this.selectionCurrent(version, session)) return;
           this.rememberEligibility(id, eligibility);
           if (
             eligibility?.holdId === id &&
@@ -120,7 +219,7 @@ export class DepositReceiptsComponent {
           if (!this.canCollect(id, eligibility)) this.rejectCollection(id);
         },
         error: () => {
-          if (version === this.selectionVersion)
+          if (this.selectionCurrent(version, session))
             this.selectionError.set(
               "Không kiểm tra được giữ phòng từ liên kết. Vui lòng chọn phòng để kiểm tra lại trước khi thu cọc.",
             );
@@ -128,6 +227,8 @@ export class DepositReceiptsComponent {
       });
   }
   selectRoom(s: RoomSelection) {
+    if (!this.syncSession()) return;
+    const session = this.sessionSignature();
     if (this.busy()) return;
     const version = ++this.selectionVersion;
     this.propertyId = s.propertyId;
@@ -151,7 +252,7 @@ export class DepositReceiptsComponent {
       .holds(s.propertyId)
       .pipe(
         switchMap((rows) => {
-          if (version !== this.selectionVersion) return EMPTY;
+          if (!this.selectionCurrent(version, session)) return EMPTY;
           const history = rows.filter((h) => h.roomId === s.roomId);
           this.historicalHolds.set(history);
           const pending = history.filter(
@@ -172,7 +273,7 @@ export class DepositReceiptsComponent {
       )
       .subscribe({
         next: (rows) => {
-          if (version !== this.selectionVersion) return;
+          if (!this.selectionCurrent(version, session)) return;
           rows.forEach(({ hold, eligibility }) => {
             if (eligibility) this.rememberEligibility(hold.id, eligibility);
           });
@@ -192,7 +293,7 @@ export class DepositReceiptsComponent {
           this.selectionBusy.set(false);
         },
         error: () => {
-          if (version !== this.selectionVersion) return;
+          if (!this.selectionCurrent(version, session)) return;
           this.selectionBusy.set(false);
           this.selectionError.set(
             "Không tải được giữ phòng. Kiểm tra Property và quyền quản lý.",
@@ -201,6 +302,8 @@ export class DepositReceiptsComponent {
       });
   }
   selectHold(id: string, historical = false) {
+    if (!this.syncSession()) return;
+    const session = this.sessionSignature();
     if (this.busy()) return;
     const version = ++this.selectionVersion;
     this.holdId = historical ? "" : id;
@@ -220,7 +323,7 @@ export class DepositReceiptsComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (rows) => {
-          if (version !== this.selectionVersion) return;
+          if (!this.selectionCurrent(version, session)) return;
           this.receipts.set(rows);
           this.selectionBusy.set(false);
           if (rows.length) {
@@ -231,7 +334,7 @@ export class DepositReceiptsComponent {
           }
         },
         error: () => {
-          if (version !== this.selectionVersion) return;
+          if (!this.selectionCurrent(version, session)) return;
           this.selectionBusy.set(false);
           this.selectionError.set("Không tải được phiếu thu của giữ phòng.");
         },
@@ -331,6 +434,7 @@ export class DepositReceiptsComponent {
     );
   }
   private refreshRejectedHold(id: string) {
+    const session = this.sessionSignature();
     const version = this.selectionVersion;
     const previous = this.collectionEligibility.get(id);
     if (previous)
@@ -342,19 +446,20 @@ export class DepositReceiptsComponent {
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => {
-          if (version === this.selectionVersion) this.selectionBusy.set(false);
+          if (this.selectionCurrent(version, session))
+            this.selectionBusy.set(false);
         }),
       )
       .subscribe({
         next: (eligibility) => {
-          if (version !== this.selectionVersion) return;
+          if (!this.selectionCurrent(version, session)) return;
           this.rememberEligibility(id, eligibility);
           const hold = this.historicalHolds().find((h) => h.id === id);
           if (hold && this.canCollect(id, eligibility))
             this.holds.update((rows) => [...rows, hold]);
         },
         error: () => {
-          if (version === this.selectionVersion)
+          if (this.selectionCurrent(version, session))
             this.selectionError.set(
               "Không tải lại được điều kiện giữ phòng. Vui lòng chọn lại phòng để kiểm tra trước khi thu cọc.",
             );
@@ -367,33 +472,44 @@ export class DepositReceiptsComponent {
     );
   }
   reconcileCollection() {
+    if (!this.syncSession()) return;
     const attempt = this.unresolvedCollection();
     if (!attempt || this.busy() || this.selectionBusy()) return;
     this.run(
-      this.service.byHold(attempt.request.holdId),
-      (rows) => {
-        const receipt =
-          Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
-        if (
-          !receipt ||
-          typeof receipt.id !== "string" ||
-          !this.validId(receipt.id) ||
-          receipt.holdId !== attempt.request.holdId ||
-          receipt.propertyId !== attempt.propertyId ||
-          receipt.roomId !== attempt.roomId ||
-          receipt.customerId !== attempt.customerId ||
-          !attempt.collectorId ||
-          receipt.collectedBy !== attempt.collectorId ||
-          receipt.amount !== attempt.request.amount ||
-          receipt.paymentMethod !== attempt.request.paymentMethod ||
-          (receipt.evidenceUrl ?? null) !== attempt.request.evidenceUrl
-        ) {
+      this.service.byHold(attempt.holdId).pipe(
+        switchMap((rows) => {
+          const receipt =
+            Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+          if (
+            !receipt ||
+            typeof receipt.id !== "string" ||
+            !this.validId(receipt.id) ||
+            receipt.holdId !== attempt.holdId ||
+            receipt.propertyId !== attempt.propertyId ||
+            receipt.roomId !== attempt.roomId ||
+            receipt.customerId !== attempt.customerId ||
+            receipt.collectedBy !== attempt.principalId ||
+            receipt.amount !== attempt.amount ||
+            receipt.paymentMethod !== attempt.paymentMethod
+          ) {
+            return of(null);
+          }
+          const evidence = receipt.evidenceUrl ?? null;
+          if (attempt.evidenceHash === null)
+            return of(evidence === null ? receipt : null);
+          return evidenceFingerprint(evidence).pipe(
+            map((hash) => (hash === attempt.evidenceHash ? receipt : null)),
+          );
+        }),
+      ),
+      (receipt) => {
+        if (!receipt) {
           this.unknownCollectionResult();
           return;
         }
-        this.unresolvedCollection.set(null);
+        if (!this.resolveIntent(attempt)) return;
         this.holdId = "";
-        this.historyHoldId = attempt.request.holdId;
+        this.historyHoldId = attempt.holdId;
         this.receipts.set([receipt]);
         this.receipt.set(receipt);
         this.receiptId = receipt.id;
@@ -414,7 +530,13 @@ export class DepositReceiptsComponent {
     );
   }
   create() {
+    if (!this.syncSession()) return;
     if (this.busy() || this.selectionBusy()) return;
+    this.restoreIntent();
+    if (this.intentStorageError()) {
+      this.unknownCollectionResult();
+      return;
+    }
     if (this.unresolvedCollection()) {
       this.unknownCollectionResult();
       return;
@@ -440,51 +562,83 @@ export class DepositReceiptsComponent {
       this.rejectCollection(id);
       return;
     }
-    const request = {
+    const request: CreateReceipt = {
       holdId: this.holdId.trim(),
       amount: this.amount!,
       paymentMethod: this.method,
       evidenceUrl: this.evidenceUrl.trim() || null,
     };
+    const principalId = this.principal()!;
+    const session = this.sessionSignature();
     let submitted = false;
+    let attempt: ReceiptIntent | null = null;
     this.run(
       this.service.holdEligibility(id).pipe(
         switchMap((eligibility) => {
+          if (session !== this.sessionSignature()) return EMPTY;
           this.rememberEligibility(id, eligibility);
           if (!this.canCollect(id, eligibility)) {
             this.rejectCollection(id);
             return EMPTY;
           }
-          submitted = true;
-          this.unresolvedCollection.set({
-            request,
-            propertyId: eligibility.propertyId,
-            roomId: eligibility.roomId,
-            customerId: eligibility.customerId,
-            collectorId: this.auth.userId?.() ?? null,
-          });
-          return this.service.create(request);
+          return evidenceFingerprint(request.evidenceUrl).pipe(
+            switchMap((evidenceHash) => {
+              if (session !== this.sessionSignature()) return EMPTY;
+              try {
+                attempt = this.intentStore.reserve({
+                  principalId,
+                  holdId: request.holdId,
+                  amount: request.amount,
+                  paymentMethod: request.paymentMethod,
+                  propertyId: eligibility.propertyId,
+                  roomId: eligibility.roomId,
+                  customerId: eligibility.customerId,
+                  evidenceHash,
+                });
+                this.savedIntent.set(attempt);
+              } catch {
+                this.restoreIntent();
+                this.intentStorageError.set(true);
+                this.error.set(
+                  "Không lưu được trạng thái khoản thu an toàn. Chưa gửi yêu cầu thu tiền; kiểm tra bộ nhớ trình duyệt trước khi tiếp tục.",
+                );
+                return EMPTY;
+              }
+              submitted = true;
+              return this.service.create(request);
+            }),
+          );
         }),
       ),
       (data) => {
-        this.unresolvedCollection.set(null);
+        // Acknowledgement is displayed, but only a GET match resolves the durable journal.
+        this.restoreIntent();
         this.receipts.set([data]);
         this.receipt.set(data);
         this.receiptId = data.id;
         this.eligibility.set(null);
         this.message.set(
-          "Đã ghi nhận phiếu thu. Kiểm tra trạng thái bên dưới.",
+          "Đã nhận phản hồi phiếu thu. Kiểm tra khoản thu chưa rõ kết quả bằng GET để xác nhận phiếu gốc trước khoản thu tiếp theo.",
         );
       },
       (error) => {
-        if (submitted) {
-          const definitiveRejection =
-            error.status >= 400 && error.status < 500 && error.status !== 408;
-          if (!definitiveRejection) {
+        if (submitted && attempt) {
+          // Payment create throws these before insert; unchecked exception rolls back its transaction.
+          const noMutation =
+            (error.status === 400 &&
+              error.error?.code === "INVALID_RECEIPT_REQUEST") ||
+            (error.status === 409 &&
+              [
+                "INVALID_HOLD_STATUS",
+                "INVALID_ROOM_STATUS",
+                "HOLD_EXPIRED",
+                "HOLD_NOT_ELIGIBLE",
+              ].includes(error.error?.code));
+          if (!noMutation) {
             this.unknownCollectionResult();
             return true;
           }
-          this.unresolvedCollection.set(null);
+          if (!this.resolveIntent(attempt)) return true;
         }
         if (
           error.status === 409 &&
@@ -554,17 +708,24 @@ export class DepositReceiptsComponent {
     success: (data: T) => void,
     handledError?: (error: any) => boolean,
   ) {
+    if (!this.syncSession()) return;
+    const session = this.sessionSignature();
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
-    source
+    this.request = source
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.busy.set(false)),
+        finalize(() => {
+          if (session === this.sessionSignature()) this.busy.set(false);
+        }),
       )
       .subscribe({
-        next: success,
+        next: (value) => {
+          if (session === this.sessionSignature()) success(value);
+        },
         error: (error) => {
+          if (session !== this.sessionSignature()) return;
           if (handledError?.(error)) return;
           const code = error.error?.code;
           const messages: Record<string, string> = {

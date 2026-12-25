@@ -2,6 +2,9 @@
 
 Baseline: FE dev `4c4e58b1d919f1c487b8ff559ea5fec4a5a1b23e`.
 Backend contract reviewed at `cfb44e74f5d490c67a925cc68ff492652f70b1ad`.
+Durable follow-up reviewed FE `8bbb54163d86356a014893460c4e51c78ae7d0eb`
+and fetched BE dev `49035f1932ab2abe69e747f88f15623bfa754fd2`. Payment/Rental/
+Billing module trees are unchanged from that earlier BE checkpoint.
 
 New receipt choices use Property `GET /api/room-holds/{id}/deposit-eligibility`.
 Collection requires `eligible=true`, `holdStatus=PENDING_VERIFICATION`,
@@ -23,7 +26,7 @@ POST, even if the refreshed Hold is eligible again. Failed refresh stays closed.
 History has a separate Hold dropdown containing historical states, including
 CONSUMED. Its existing receipt GET does not require collection eligibility.
 Receipt lookup, verification, audit and the original collection payload are
-retained. After an acknowledged success, an explicitly repeated identical
+retained. After a GET-confirmed success, an explicitly repeated identical
 collection still uses the same hold/body and can return the original server
 receipt. An unacknowledged POST instead requires read-only reconciliation before
 another collection. No new idempotency key or automatic financial retry is
@@ -38,11 +41,21 @@ was lost. The UI had a historical lookup but no unresolved-attempt snapshot or
 explicit reconciliation action, and its create preflight correctly rejects a
 Hold that has since become CONSUMED.
 
-The component now captures the submitted Hold/body, authoritative identities and
-collector. Network errors, timeouts, ambiguous server errors or response decoding
-errors after POST leave that attempt unresolved. New collection POSTs are blocked
-while unresolved. Preflight failures and definitive4xx rejections do not claim a
-server write; the existing409 invalid-Hold handling remains unchanged.
+Before POST, the component persists a versioned, principal-UUID-scoped localStorage
+journal entry and verifies read-back. Metadata contains only an intent UUID,
+principal/Hold/property/room/customer IDs, amount, method and an evidence SHA-256
+fingerprint (null for no evidence). Tokens, credentials and raw evidence are never
+in the journal. Each attempt has its own key, so concurrent unresolved entries
+are retained; new collection checks the current principal's journal first.
+
+Network errors, timeouts, unknown4xx,5xx or decoding errors retain the intent.
+POST success also retains it until GET confirms the original receipt. Only the
+reviewed no-mutation allowlist can otherwise remove it:400/INVALID_RECEIPT_REQUEST
+or409 with INVALID_HOLD_STATUS, INVALID_ROOM_STATUS, HOLD_EXPIRED or
+HOLD_NOT_ELIGIBLE. Payment create throws these before insert (lines42,66–84),
+within its transactional service; PaymentExceptionHandler emits the exact code.
+Unknown status/code combinations, prose-only errors and RECEIPT_ALREADY_EXISTS
+are not proof of no mutation. Existing409 invalid-Hold refresh stays read-only.
 
 The explicit reconciliation action calls only
 `GET /api/deposit-receipts?holdId={originalHoldId}`. It does not require collection
@@ -52,9 +65,14 @@ and evidence. The original ID/amount/status are displayed. No receipt, a failed
 GET, malformed response, multiple rows or mismatched metadata leaves the result
 unknown and new POSTs blocked. A subsequent user action can perform another GET.
 
-This snapshot belongs to the current component instance. Historical Hold lookup
-remains available after navigation/reload; no new persistence or idempotency
-protocol is introduced. Top-up and Backend source/contracts are unchanged.
+The journal survives reload, navigation and logout/login by the same principal.
+Only the authenticated UUID's record contents are read; another account cannot
+display/reconcile them. Logout hides state without deleting the intent. Token
+replacement retains it and invalidates stale callbacks/reads. Corrupt records
+are preserved, not silently deleted; storage read/write/remove failures block
+new writes and keep available unresolved metadata. A failed persist sends no
+POST. Removing a confirmed entry does not remove other journal entries.
+Historical lookup, top-up and Backend source/idempotency remain unchanged.
 
 Tests model server acceptance in an in-memory HTTP fixture before dropping the
 response, then transition the fixture Hold to CONSUMED and reconcile through the
@@ -67,9 +85,9 @@ Validation:
 
 - Lost-response regression on reviewed PR head:1 FAIL (missing reconciliation
   action), retained as before-fix evidence.
-- Final targeted regression:99/99 passing across6 files.
-- Final full FE regression:667/667 passing across79 files, including30 Hold
-  eligibility cases and26 lost-response reconciliation cases. Existing assertions
+- Final targeted regression:133/133 passing across7 files.
+- Final full FE regression:701/701 passing across80 files, including30 Hold
+  eligibility cases,26 lost-response cases and34 real-Auth/storage lifecycle cases. Existing assertions
   are retained without skips or weakening.
 - Production build passed (exit0); existing Gallery optional-chain and qrcode
   CommonJS warnings remain outside this fix.
@@ -84,8 +102,8 @@ Validation:
   are unchanged; remediation remains outside this targeted fix.
 
 Local raw commands/logs/exits, source hashes and delivery snapshots are under
-`C:/Users/Dell/finBE/docs/qa/consumed-hold-reconciliation-20261225`. Prior eligibility
-fix evidence remains under `../consumed-hold-fix-20261225`. The delivery
+`C:/Users/Dell/finBE/docs/qa/consumed-hold-durable-20261225`. Prior reconciliation
+and eligibility evidence remain in the adjacent dated folders. The delivery
 `FINAL_FINANCE_HANDOFF.md` records the final commit, production build and exact-HEAD
 PR/CI result without introducing a self-referencing commit hash into this file.
 

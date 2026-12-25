@@ -83,6 +83,7 @@
             busy() ||
             selectionBusy() ||
             unresolvedCollection() ||
+            intentStorageError() ||
             createForm.invalid ||
             receipts().length > 0 ||
             !canCollect()
@@ -95,8 +96,8 @@
         <div role="status">
           <p>
             Đang xác định kết quả khoản thu
-            {{ money(attempt.request.amount) }} đ. Kiểm tra phiếu thu gốc trước
-            khi thực hiện khoản thu khác.
+            {{ money(attempt.amount) }} đ. Kiểm tra phiếu thu gốc trước khi thực
+            hiện khoản thu khác.
           </p>
           <button
             type="button"
@@ -107,6 +108,13 @@
             Kiểm tra khoản thu chưa rõ kết quả
           </button>
         </div>
+      }
+      @if (intentStorageError()) {
+        <p role="alert">
+          Không đọc hoặc lưu được trạng thái khoản thu an toàn. Không gửi khoản
+          thu mới; khôi phục bộ nhớ trình duyệt hoặc liên hệ quản lý. Intent
+          hiện có được giữ nguyên.
+        </p>
       }
     </section>
     <section class="panel" aria-labelledby="verify-title">

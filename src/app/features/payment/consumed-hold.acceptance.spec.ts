@@ -40,7 +40,15 @@ describe("CONSUMED Hold acceptance on exact dev", () => {
     await TestBed.configureTestingModule({
       imports: [DepositReceiptsComponent],
       providers: [
-        { provide: AuthService, useValue: { role: () => "OWNER" } },
+        {
+          provide: AuthService,
+          useValue: {
+            role: () => "OWNER",
+            userId: () => "33333333-3333-4333-8333-333333333333",
+            token: () => "fixture-token",
+            activeSessionId: () => 1,
+          },
+        },
         {
           provide: ActivatedRoute,
           useValue: { snapshot: { queryParamMap: { get: () => null } } },
@@ -149,7 +157,15 @@ describe("Hold collection eligibility HTTP flow", () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
-        { provide: AuthService, useValue: { role: () => "OWNER" } },
+        {
+          provide: AuthService,
+          useValue: {
+            role: () => "OWNER",
+            userId: () => "33333333-3333-4333-8333-333333333333",
+            token: () => "fixture-token",
+            activeSessionId: () => 1,
+          },
+        },
         { provide: DemoDataService, useValue: data },
       ],
     })
@@ -345,15 +361,33 @@ describe("Hold collection eligibility HTTP flow", () => {
   });
   it("retains the original receipt on an explicitly repeated identical request", () => {
     selectEligible();
+    const confirmed = {
+      ...oldReceipt,
+      id: "44444444-4444-4444-8444-444444444444",
+      propertyId: "p",
+      roomId: "r",
+      customerId: "c",
+      collectedBy: "33333333-3333-4333-8333-333333333333",
+      evidenceUrl: null,
+    };
     preflight().flush(eligible());
     const first = http.expectOne(receiptEndpoint);
     const body = first.request.body;
-    first.flush(oldReceipt);
+    first.flush(confirmed);
+    expect(component.unresolvedCollection()).not.toBeNull();
+    component.reconcileCollection();
+    http
+      .expectOne(
+        (req) => req.url === receiptEndpoint && req.params.get("holdId") === id,
+      )
+      .flush([confirmed]);
+    expect(component.unresolvedCollection()).toBeNull();
+    component.holdId = id; // Explicitly reselect the same Hold after read-only confirmation.
     preflight().flush(eligible());
     const replay = http.expectOne(receiptEndpoint);
     expect(replay.request.body).toEqual(body);
-    replay.flush(oldReceipt);
-    expect(component.receipt()?.id).toBe("old");
+    replay.flush(confirmed);
+    expect(component.receipt()?.id).toBe(confirmed.id);
     expect(component.receipts().length).toBe(1);
   });
   it("checks a deep-linked Hold and keeps its history if it is already CONSUMED", () => {
@@ -402,7 +436,15 @@ describe("Receipt collection and historical Hold dropdowns", () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
-        { provide: AuthService, useValue: { role: () => "OWNER" } },
+        {
+          provide: AuthService,
+          useValue: {
+            role: () => "OWNER",
+            userId: () => "33333333-3333-4333-8333-333333333333",
+            token: () => "fixture-token",
+            activeSessionId: () => 1,
+          },
+        },
         { provide: PropertyService, useValue: { list: () => of([]) } },
         {
           provide: DemoDataService,
@@ -477,3 +519,6 @@ describe("Receipt collection and historical Hold dropdowns", () => {
     http.verify();
   });
 });
+
+beforeEach(() => localStorage.clear());
+afterEach(() => localStorage.clear());
