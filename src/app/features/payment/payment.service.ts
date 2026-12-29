@@ -14,6 +14,8 @@ export interface DepositReceipt {
   amount: number;
   paymentMethod: "CASH" | "BANK_TRANSFER";
   status: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 export interface CustomerReceipt {
   receipt: DepositReceipt;
@@ -135,6 +137,11 @@ export class PaymentService {
     return this.http.get<DepositReceipt[]>("/api/deposit-receipts", {
       params: { holdId },
     });
+  }
+  approvalReadiness(holdId: string) {
+    return this.http.get<unknown>(
+      `/api/room-holds/${encodeURIComponent(holdId)}/approval-readiness`,
+    );
   }
   holdEligibility(holdId: string) {
     return this.http.get<HoldCollectionEligibility>(

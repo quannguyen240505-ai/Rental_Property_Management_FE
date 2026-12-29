@@ -1,0 +1,285 @@
+<div class="workspace">
+  <header class="page-header">
+    <div>
+      <h1>Biên nhận tiền cọc</h1>
+      <p>
+        {{
+          role() === "TENANT"
+            ? "Theo dõi các khoản tiền cọc và kết quả xác minh của chủ trọ."
+            : "Theo dõi các khoản tiền cọc, xác nhận giao tiền mặt và xem kết quả xác minh của chủ trọ."
+        }}
+      </p>
+    </div>
+    <button
+      class="button secondary refresh"
+      type="button"
+      (click)="reload()"
+      [disabled]="loading() || submitting()"
+    >
+      <svg class="icon" aria-hidden="true"><use href="#personal-refresh" /></svg>
+      {{ loading() ? "Đang tải…" : "Tải lại" }}
+    </button>
+  </header>
+
+  <section class="metrics" aria-label="Thống kê biên nhận">
+    <div class="metric">
+      <span class="metric-icon"
+        ><svg class="icon" aria-hidden="true"><use href="#personal-receipt" /></svg
+      ></span>
+      <div>
+        <span>Tổng biên nhận</span><strong>{{ loaded() ? summary().total : "—" }}</strong>
+      </div>
+    </div>
+    <div class="metric pending">
+      <span class="metric-icon"
+        ><svg class="icon" aria-hidden="true"><use href="#personal-clock" /></svg
+      ></span>
+      <div>
+        <span>Chờ khách xác nhận</span><strong>{{ loaded() ? summary().pending : "—" }}</strong>
+      </div>
+    </div>
+    <div class="metric verified">
+      <span class="metric-icon"
+        ><svg class="icon" aria-hidden="true"><use href="#personal-verified" /></svg
+      ></span>
+      <div>
+        <span>Chủ trọ đã xác minh</span><strong>{{ loaded() ? summary().verified : "—" }}</strong>
+      </div>
+    </div>
+  </section>
+
+  @if (message()) {
+    <p #feedback class="notice success" role="status" tabindex="-1">
+      <svg class="icon" aria-hidden="true"><use href="#personal-verified" /></svg>{{ message() }}
+    </p>
+  }
+  @if (error()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (loading()) {
+    <p class="sr-only" role="status">Đang tải danh sách biên nhận…</p>
+  }
+
+  <div [attr.aria-busy]="loading()">
+    @if (!loaded() && loading()) {
+      <div class="receipt-grid" aria-hidden="true">
+        <div class="skeleton"><span></span><span></span><span></span></div>
+        <div class="skeleton"><span></span><span></span><span></span></div>
+      </div>
+    } @else if (!loaded() && error()) {
+      <section class="empty" aria-labelledby="receipt-error-title">
+        <h2 id="receipt-error-title">Chưa thể hiển thị biên nhận</h2>
+        <button type="button" class="button secondary" (click)="reload()">Thử lại</button>
+      </section>
+    } @else if (loaded() && !receipts().length && !error()) {
+      <section class="empty" aria-labelledby="receipt-empty-title">
+        <span class="empty-icon"
+          ><svg class="icon" aria-hidden="true"><use href="#personal-receipt" /></svg
+        ></span>
+        <h2 id="receipt-empty-title">Chưa có biên nhận tiền cọc</h2>
+        <p>Biên nhận sẽ xuất hiện khi bên cho thuê ghi nhận khoản tiền cọc của bạn.</p>
+      </section>
+    } @else {
+      @for (section of sections(); track section.id) {
+        <section class="receipt-section" [attr.aria-labelledby]="section.id">
+          <header class="section-heading">
+            <div>
+              <h2 [id]="section.id">{{ section.title }}</h2>
+              <span class="count">{{ section.rows.length }} biên nhận</span>
+            </div>
+            @if (section.id === "receipt-history" && role() === "TENANT") {
+              <p>Tài khoản người thuê có thể xem các biên nhận đã lập.</p>
+            }
+          </header>
+          <div class="receipt-grid">
+            @for (row of section.rows; track row.receipt.id) {
+              @let item = row.receipt;
+              <article
+                class="receipt-card"
+                [class.actionable]="showConfirm(row)"
+                [attr.aria-labelledby]="'receipt-' + item.id"
+              >
+                <header class="card-header">
+                  <div class="card-title">
+                    <span class="card-icon"
+                      ><svg class="icon" aria-hidden="true"><use href="#personal-receipt" /></svg
+                    ></span>
+                    <div>
+                      <h3 [id]="'receipt-' + item.id">
+                        {{ roomFor(row)?.title || roomFor(row)?.code || "Biên nhận tiền cọc" }}
+                      </h3>
+                      @if (roomFor(row)?.propertyName; as property) {
+                        <p>{{ property }}</p>
+                      }
+                    </div>
+                  </div>
+                  <span class="badge" [attr.data-status]="item.status">{{ statusLabel(row) }}</span>
+                </header>
+                <p class="amount">{{ money(item.amount) }} <span>₫</span></p>
+                <dl class="details">
+                  <div>
+                    <dt>Phương thức thu</dt>
+                    <dd>{{ method(item.paymentMethod) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Ngày lập (giờ Việt Nam)</dt>
+                    <dd>{{ date(item.createdAt) }}</dd>
+                  </div>
+                </dl>
+                @if (
+                  item.paymentMethod === "CASH" && (row.customerConfirmed || item.status !== "CANCELLED")
+                ) {
+                  <p class="cash-note" [class.confirmed]="row.customerConfirmed">
+                    <svg class="icon" aria-hidden="true">
+                      <use [attr.href]="row.customerConfirmed ? '#personal-verified' : '#personal-clock'" />
+                    </svg>
+                    {{
+                      row.customerConfirmed ? "Bạn đã xác nhận giao tiền mặt" : "Chưa xác nhận giao tiền mặt"
+                    }}
+                  </p>
+                }
+                @if (showConfirm(row)) {
+                  <button
+                    type="button"
+                    class="button primary confirm-action"
+                    (click)="openConfirmation(item.id)"
+                    [disabled]="loading() || submitting() || !!error()"
+                  >
+                    Xác nhận đã giao tiền mặt
+                  </button>
+                }
+                <details class="references">
+                  <summary>Mã tham chiếu</summary>
+                  <dl>
+                    @if (item.receiptReference || item.receiptCode; as reference) {
+                      <div>
+                        <dt>Mã phiếu</dt>
+                        <dd>{{ reference }}</dd>
+                      </div>
+                    }
+                    <div>
+                      <dt>Mã biên nhận</dt>
+                      <dd>{{ item.id }}</dd>
+                    </div>
+                    @if (item.roomId) {
+                      <div>
+                        <dt>Mã phòng</dt>
+                        <dd>{{ item.roomId }}</dd>
+                      </div>
+                    }
+                    @if (item.propertyId) {
+                      <div>
+                        <dt>Mã khu trọ</dt>
+                        <dd>{{ item.propertyId }}</dd>
+                      </div>
+                    }
+                    @if (item.holdId) {
+                      <div>
+                        <dt>Mã giữ phòng</dt>
+                        <dd>{{ item.holdId }}</dd>
+                      </div>
+                    }
+                  </dl>
+                </details>
+              </article>
+            }
+          </div>
+        </section>
+      }
+    }
+  </div>
+</div>
+
+<dialog
+  #confirmationDialog
+  aria-labelledby="confirmation-title"
+  aria-describedby="confirmation-instructions"
+  (cancel)="onCancel($event)"
+  (close)="resetConfirmation()"
+>
+  <form class="confirmation" (submit)="confirm($event)">
+    <header>
+      <span class="dialog-icon"
+        ><svg class="icon" aria-hidden="true"><use href="#personal-receipt" /></svg
+      ></span>
+      <h2 id="confirmation-title" tabindex="-1" autofocus>Xác nhận giao tiền mặt</h2>
+      <p id="confirmation-instructions">
+        Thao tác này ghi nhận rằng bạn đã giao đủ tiền mặt cho khoản cọc này. Chủ trọ xác minh tiền thực nhận
+        ở bước riêng.
+      </p>
+    </header>
+    @if (selected(); as row) {
+      <div class="dialog-details">
+        <div class="dialog-amount">
+          <span>Số tiền trên biên nhận</span><strong>{{ money(row.receipt.amount) }} ₫</strong>
+        </div>
+        <dl>
+          <div>
+            <dt>Phương thức</dt>
+            <dd>{{ method(row.receipt.paymentMethod) }}</dd>
+          </div>
+          <div>
+            <dt>Ngày lập (giờ Việt Nam)</dt>
+            <dd>{{ date(row.receipt.createdAt) }}</dd>
+          </div>
+          @if (roomFor(row); as room) {
+            <div>
+              <dt>Phòng</dt>
+              <dd>{{ room.code }} · {{ room.title }}</dd>
+            </div>
+          }
+        </dl>
+        <details class="references">
+          <summary>Mã tham chiếu</summary>
+          <p>{{ row.receipt.receiptReference || row.receipt.receiptCode || row.receipt.id }}</p>
+        </details>
+      </div>
+      <label class="check-label">
+        <input
+          type="checkbox"
+          [checked]="checked()"
+          (change)="checked.set($any($event.target).checked)"
+          [disabled]="submitting() || loading() || !!error() || !showConfirm(row)"
+        />
+        <span>Tôi xác nhận đã thực sự giao đủ {{ money(row.receipt.amount) }} ₫ bằng tiền mặt.</span>
+      </label>
+    } @else {
+      <p>Biên nhận này hiện không còn khả dụng.</p>
+    }
+    @if (dialogError()) {
+      <p class="notice error" role="alert">{{ dialogError() }}</p>
+    }
+    @if (loading() || submitting()) {
+      <p class="notice" role="status">
+        {{ submitting() ? "Đang gửi xác nhận…" : "Đang kiểm tra lại biên nhận…" }}
+      </p>
+    }
+    @if (error() && !loading()) {
+      <p class="notice error" role="alert">{{ error() }}</p>
+      <button type="button" class="button secondary" (click)="retryStatus()">Tải lại trạng thái</button>
+    }
+    <footer class="dialog-actions">
+      <button class="button secondary" type="button" (click)="dismiss()" [disabled]="submitting()">
+        Quay lại
+      </button>
+      <button class="button primary" type="submit" [disabled]="!canSubmit()">Gửi xác nhận</button>
+    </footer>
+  </form>
+</dialog>
+
+<svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="personal-receipt" viewBox="0 0 24 24">
+    <path d="M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6m-6 4h3" />
+  </symbol>
+  <symbol id="personal-clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </symbol>
+  <symbol id="personal-verified" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12 2.5 2.5L16 9" />
+  </symbol>
+  <symbol id="personal-refresh" viewBox="0 0 24 24">
+    <path d="M20 7v5h-5m4.6 0a8 8 0 1 0-2.3 5.7" />
+  </symbol>
+</svg>

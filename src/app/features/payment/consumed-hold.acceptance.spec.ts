@@ -17,6 +17,7 @@ import { DepositReceiptsComponent } from "./deposit-receipts.component";
 import { PaymentService } from "./payment.service";
 import { DemoDataService } from "../../shared/demo-data.service";
 import { AuthService } from "../../core/auth/auth.service";
+import { RentalService } from "../rental/rental.service";
 
 describe("CONSUMED Hold acceptance on exact dev", () => {
   const id = "11111111-1111-4111-8111-111111111111";
@@ -54,6 +55,7 @@ describe("CONSUMED Hold acceptance on exact dev", () => {
           useValue: { snapshot: { queryParamMap: { get: () => null } } },
         },
         { provide: PaymentService, useValue: payment },
+        { provide: RentalService, useValue: { getContracts: () => of([]) } },
         {
           provide: DemoDataService,
           useValue: {
@@ -321,7 +323,7 @@ describe("Hold collection eligibility HTTP flow", () => {
       { status: 503, statusText: "Unavailable" },
     );
     http.expectNone((req) => req.method === "POST");
-    expect(component.error()).toContain("Không kết nối được Property");
+    expect(component.error()).toContain("Không kết nối được dịch vụ quản lý phòng");
   });
   it("prevents duplicate clicks and selection changes during a financial request", () => {
     selectEligible();
@@ -397,8 +399,10 @@ describe("Hold collection eligibility HTTP flow", () => {
       .expectOne(
         (req) => req.url === receiptEndpoint && req.params.get("holdId") === id,
       )
-      .flush([oldReceipt]);
+      .flush([{ ...oldReceipt, propertyId: "p", roomId: "r", customerId: "c" }]);
     http.expectOne(endpoint).flush(consumed());
+    http.expectOne("/api/properties/p").flush({ id: "p", name: "An Bình" });
+    http.expectOne("/api/rooms/r").flush({ id: "r", propertyId: "p", code: "A101" });
     expect(component.holdId).toBe("");
     expect(component.holds()).toEqual([]);
     expect(component.receipt()?.id).toBe("old");
@@ -412,6 +416,15 @@ describe("Hold collection eligibility HTTP flow", () => {
       )
       .flush([]);
     http.expectOne(endpoint).flush(eligible());
+    http.expectOne("/api/properties/p").flush({ id: "p", name: "An Bình" });
+    http.expectOne("/api/rooms/r").flush({ id: "r", propertyId: "p", code: "A101" });
+    http.expectOne(`/api/room-holds/${id}/approval-readiness`).flush({
+      holdId: id,
+      roomId: "r",
+      expiresAt: eligible().expiresAt,
+      eligible: false,
+      reasonCode: "RECEIPT_NOT_FOUND",
+    });
     expect(component.canCollect()).toBe(true);
     expect(component.holds().map((h) => h.id)).toEqual([id]);
   });

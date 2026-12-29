@@ -10,6 +10,7 @@ const types = {
   ".css": "text/css",
   ".html": "text/html",
 };
+let browser;
 const server = http.createServer((req, res) => {
   const relative = new URL(req.url, "http://localhost").pathname;
   let file = path.join(assets, relative);
@@ -26,8 +27,9 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 (async () => {
-  await new Promise((resolve) => server.listen(4300, "127.0.0.1", resolve));
-  const browser = await chromium.launch({
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch({
     headless: true,
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
@@ -82,14 +84,17 @@ const server = http.createServer((req, res) => {
     expiresAt: "2027-12-31T12:00:00",
   };
   let topup = null;
+  let partialApproval = null;
   let receipt = null,
     contract = null,
     invoice = null,
     applied = 0;
   const requests = [];
+  const unhandled = [];
   await page.addInitScript(() => {
     sessionStorage.setItem("accessToken", "fixture-token");
     sessionStorage.setItem("role", "OWNER");
+    sessionStorage.setItem("userId", "31000000-0000-4000-8000-000000000001");
     sessionStorage.setItem("expiresAt", "2099-01-01T00:00:00Z");
   });
   await page.route("**/api/**", async (route) => {
@@ -100,7 +105,10 @@ const server = http.createServer((req, res) => {
       body = req.postDataJSON();
     requests.push({ method, p, body });
     let result;
-    if (p === "/api/users/me") result = { ...user, role: "OWNER" };
+    if (p === "/api/users/me") result = { ...user, role: "OWNER",
+      id: "31000000-0000-4000-8000-000000000001" };
+    else if (p === "/api/properties/" + ids.property)
+      result = { id: ids.property, name: "An Nhiên", address: "Quy Nhơn" };
     else if (p === "/api/users") result = [user];
     else if (p === "/api/properties")
       result = [{ id: ids.property, name: "An Nhiên", address: "Quy Nhơn" }];
@@ -114,15 +122,28 @@ const server = http.createServer((req, res) => {
         holdId: ids.hold,
         customerId: ids.user,
         requiresHoldId: true,
+        holdStatus: hold.status,
       };
     else if (p === "/api/rooms/" + ids.room) result = room;
     else if (p === "/api/tenant-profiles") result = [tenant];
     else if (p === "/api/tenant-profiles/" + ids.tenant) result = tenant;
     else if (p === "/api/room-holds") result = [hold];
-    else if (p.endsWith("/approve")) {
+    else if (p === "/api/room-holds/" + ids.hold) result = { ...hold, roomStatus: room.status };
+    else if (p === "/api/room-holds/" + ids.hold + "/deposit-eligibility")
+      result = { ...hold, holdId: hold.id, holdStatus: hold.status, roomStatus: room.status,
+        expiresAt: hold.expiresAt + "+07:00", eligible: hold.status === "PENDING_VERIFICATION", reason: null };
+    else if (p === "/api/room-holds/" + ids.hold + "/approval-readiness") {
+      const eligible = hold.status === "PENDING_VERIFICATION" && receipt?.status === "OWNER_VERIFIED";
+      result = { holdId: hold.id, roomId: hold.roomId, expiresAt: hold.expiresAt + "+07:00",
+        eligible, reasonCode: eligible ? "ELIGIBLE" : !receipt ? "RECEIPT_NOT_FOUND" : "RECEIPT_NOT_OWNER_VERIFIED",
+        ...(eligible ? { verificationReference: receipt.receiptReference } : {}) };
+    } else if (p.endsWith("/approve")) {
+      assert.equal(method, "POST");
+      assert.deepEqual(body, { verificationReference: receipt.receiptReference });
+      assert.equal(receipt.status, "OWNER_VERIFIED");
       hold.status = "APPROVED";
       room.status = "RESERVED";
-      result = hold;
+      result = { ...hold, roomStatus: room.status, verificationReference: receipt.receiptReference };
     } else if (p === "/api/deposit-receipts" && method === "GET")
       result = receipt ? [receipt] : [];
     else if (p === "/api/deposit-receipts" && method === "POST") {
@@ -135,6 +156,8 @@ const server = http.createServer((req, res) => {
         propertyId: ids.property,
         customerId: ids.user,
         status: "REPORTED",
+        collectedBy: "31000000-0000-4000-8000-000000000001",
+        createdAt: "2026-12-04T01:00:00",
       };
       result = receipt;
     } else if (p.endsWith("/rental-eligibility"))
@@ -145,12 +168,28 @@ const server = http.createServer((req, res) => {
         eligible: receipt.status === "OWNER_VERIFIED",
         reason: null,
       };
-    else if (p.endsWith("/verify")) {
+    else if (p === "/api/payments/contracts/" + ids.contract + "/deposit-topups") {
+      if (method === "GET") result = topup ? [topup] : [];
+      else {
+        assert.equal(method, "POST");
+        assert.equal(body.amount, 1000000);
+        assert.ok(body.idempotencyKey);
+        topup = { ...body, id: ids.topup, contractId: ids.contract, status: "REPORTED" };
+        result = topup;
+      }
+    } else if (p.endsWith("/deposit-topups/" + ids.topup + "/verify")) {
+      assert.equal(method, "POST");
+      topup.status = "OWNER_VERIFIED";
+      result = topup;
+    } else if (p.endsWith("/verify")) {
       receipt.status = "OWNER_VERIFIED";
       result = receipt;
     } else if (p === "/api/contracts" && method === "GET")
       result = contract ? [contract] : [];
     else if (p === "/api/contracts" && method === "POST") {
+      assert.equal(body.holdId, ids.hold);
+      assert.equal(body.roomId, ids.room);
+      assert.equal(body.tenantProfileId, ids.tenant);
       contract = { ...body, id: ids.contract, status: "DRAFT" };
       result = contract;
     } else if (p.endsWith("/deposit-summary"))
@@ -160,7 +199,13 @@ const server = http.createServer((req, res) => {
         depositApplied: applied,
         depositRemaining: 2000000 - applied,
       };
-    else if (p.endsWith("/deposits")) {
+    else if (p.endsWith("/deposits/topups")) {
+      assert.deepEqual(body, { receiptId: ids.topup });
+      assert.equal(topup.status, "OWNER_VERIFIED");
+      applied = 2000000;
+      result = { contractId: ids.contract, depositRequired: 2000000,
+        depositApplied: applied, depositRemaining: 0 };
+    } else if (p.endsWith("/deposits")) {
       assert.deepEqual(body, { receiptId: ids.receipt });
       applied = 1000000;
       result = {
@@ -170,33 +215,61 @@ const server = http.createServer((req, res) => {
         depositRemaining: 2000000 - applied,
       };
     } else if (p.endsWith("/activate")) {
+      assert.equal(applied, 2000000);
       contract.status = "ACTIVE";
+      hold.status = "CONSUMED";
+      room.status = "OCCUPIED";
       result = contract;
     } else if (p === "/api/contracts/" + ids.contract) result = contract;
-    else if (p === "/api/invoices" && method === "POST") {
-      assert.equal(Object.hasOwn(body, "dueDate"), false);
-      assert.equal(
-        body.lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0),
-        2550000,
-      );
-      assert.equal(body.tenantUserId, ids.user);
-      invoice = {
-        ...body,
-        id: ids.invoice,
-        status: "DRAFT",
-        issueDate: null,
-        dueDate: null,
-        totalAmount: 2550000,
-        paidAmount: 0,
-        outstandingAmount: 2550000,
-      };
-      result = invoice;
+    else if (p === "/api/invoices/rental-periods") {
+      const key = { contractId: ids.contract, roomId: ids.room, propertyId: ids.property, periodNumber: 1 };
+      assert.equal(contract.status, "ACTIVE");
+      if (method === "GET") {
+        for (const [name, value] of Object.entries(key)) assert.equal(u.searchParams.get(name), String(value));
+        result = { context: { ...key, periodStart: "2026-12-01",
+          periodEndExclusive: "2027-01-01", billableUntilExclusive: "2027-01-01",
+          applicableFees: [], applicableFeesStatus: "CONFIRMED", applicableFeesVersion: 1,
+          applicableFeesFingerprint: "a".repeat(64) }, invoices: invoice ? [invoice] : [] };
+      } else {
+        assert.equal(method, "POST");
+        assert.deepEqual(body, key);
+        assert.equal(Object.hasOwn(body, "dueDate"), false);
+        const lines = [
+          ["RENT", "Tiền thuê", 1, 1800000], ["ELECTRICITY", "Điện", 150, 3500], ["WATER", "Nước", 15, 15000],
+        ].map(([type, description, quantity, unitPrice], id) =>
+          ({ id: String(id), type, description, quantity, unitPrice, amount: quantity * unitPrice }));
+        const totalAmount = lines.reduce((sum, line) => sum + line.amount, 0);
+        assert.equal(totalAmount, 2550000);
+        invoice = { ...key, id: ids.invoice, tenantUserId: ids.user, rentalPeriodNumber: key.periodNumber,
+          status: "DRAFT", issueDate: null, dueDate: null, lines, totalAmount, paidAmount: 0, outstandingAmount: totalAmount };
+        result = invoice;
+      }
     } else if (p.endsWith("/issue")) {
       invoice.status = "ISSUED";
       invoice.issueDate = "2026-12-04";
       invoice.dueDate = "2026-12-09";
       result = invoice;
     } else if (p === "/api/invoices") result = invoice ? [invoice] : [];
+    else if (p === "/api/invoices/" + ids.invoice) result = invoice;
+    else if (p === "/api/invoices/" + ids.invoice + "/partial-payment-approvals")
+      result = partialApproval ? [partialApproval] : [];
+    else if (p.startsWith("/api/invoices/" + ids.invoice + "/partial-payment-approvals/") && method === "PUT") {
+      assert.equal(body.amount, 1000000);
+      assert.ok(body.reason);
+      partialApproval = { ...body, id: p.split("/").pop(), invoiceId: ids.invoice, status: "AVAILABLE",
+        approvedBy: "31000000-0000-4000-8000-000000000001", approvedAt: "2026-12-04T03:00:00" };
+      result = partialApproval;
+    }
+    else if (p.endsWith("/payment-history") || p.endsWith("/payment-collections")) result = [];
+    else if (p.endsWith("/payment-extensions/details")) result = {
+      originalDueDate: invoice?.originalDueDate ?? invoice?.dueDate ?? null,
+      effectiveDueDate: invoice?.dueDate ?? null,
+      maxDueDate: "2026-12-30",
+      earliestRequestedDueDate: "2026-12-10",
+      approvedCount: 0,
+      remainingApprovals: 2,
+      history: [],
+    };
     else if (
       p === `/api/invoices/${ids.invoice}/manual-payments` &&
       method === "POST"
@@ -204,6 +277,8 @@ const server = http.createServer((req, res) => {
       assert.equal(body.amount, 1000000);
       assert.ok(body.idempotencyKey);
       assert.equal(body.reference, "CASH-DEMO-001");
+      assert.equal(body.approvalId, partialApproval.id);
+      partialApproval.status = "USED";
       invoice.paidAmount = 1000000;
       invoice.outstandingAmount = 1550000;
       invoice.status = "PARTIALLY_PAID";
@@ -218,7 +293,7 @@ const server = http.createServer((req, res) => {
       };
     else if (p.startsWith("/api/notifications")) result = [];
     else {
-      console.log("UNHANDLED", method, p);
+      unhandled.push([method, p]);
       return route.fulfill({
         status: 404,
         json: { message: "Fixture endpoint missing" },
@@ -227,37 +302,20 @@ const server = http.createServer((req, res) => {
     return route.fulfill({ status: 200, json: result });
   });
   console.log("NAVIGATE");
-  await page.goto("http://127.0.0.1:4300/payments/deposit-receipts");
-  console.log("SELECT PROPERTY");
-  await page.getByLabel("Khu trọ", { exact: true }).selectOption(ids.property);
-  await page.getByLabel("Phòng", { exact: true }).selectOption(ids.room);
-  console.log("SELECT HOLD");
-  await page.getByLabel("Khách giữ phòng").selectOption(ids.hold);
-  await page.getByLabel("Số tiền cọc (VND)").fill("1.000.000");
-  await page
-    .getByRole("button", { name: "Tạo phiếu thu", exact: true })
-    .click();
-  console.log("VERIFY");
-  await page
-    .getByRole("button", { name: "OWNER xác minh phiếu", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Đã nhận đủ tiền, xác minh", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Duyệt giữ phòng", exact: true })
-    .click();
-  await page
-    .getByText("Đã duyệt giữ phòng. Có thể tạo hợp đồng cho khách này.")
-    .waitFor();
-  await page
-    .getByRole("link", { name: "Tạo hợp đồng thuê", exact: true })
-    .click();
-  await page.waitForURL("**/owner/contracts/new");
-  console.log("SELECT PROPERTY");
-  await page.getByLabel("Khu trọ", { exact: true }).selectOption(ids.property);
-  await page.getByLabel("Phòng", { exact: true }).selectOption(ids.room);
-  await page.getByLabel("Người thuê", { exact: true }).selectOption(ids.tenant);
+  await page.goto(origin + "/payments/deposit-receipts?holdId=" + ids.hold);
+  await page.getByLabel("Số tiền cọc (VNĐ)").fill("1.000.000");
+  await page.getByLabel("Phương thức thu").selectOption("BANK_TRANSFER");
+  await page.getByRole("button", { name: "Lập phiếu thu", exact: true }).click();
+  await page.getByRole("button", { name: "Kiểm tra phiếu thu gốc" }).click();
+  console.log("VERIFY AND APPROVE");
+  await page.getByRole("button", { name: "Xác minh tiền thực nhận", exact: true }).click();
+  await page.getByRole("button", { name: "Đã nhận đủ tiền, xác minh", exact: true }).click();
+  await page.getByRole("button", { name: "Duyệt giữ phòng", exact: true }).click();
+  await page.getByText("Đã duyệt giữ phòng.", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Tạo hợp đồng thuê", exact: true }).click();
+  await page.waitForURL((url) => url.pathname === "/owner/contracts/new" &&
+    url.searchParams.get("holdId") === ids.hold && url.searchParams.get("roomId") === ids.room);
+  await page.waitForFunction((id) => document.querySelector("#tenantProfileId")?.value === id, ids.tenant);
   await page.getByLabel("Ngày bắt đầu").fill("2026-12-01");
   await page.getByLabel("Ngày kết thúc").fill("2027-12-01");
   await page.getByLabel("Tiền cọc yêu cầu (VNĐ)").fill("2.000.000");
@@ -295,46 +353,38 @@ const server = http.createServer((req, res) => {
     .getByRole("button", { name: "Kích hoạt hợp đồng", exact: true })
     .click();
   await page
-    .getByRole("heading", { name: "Trả phòng và quyết toán" })
+    .getByRole("heading", { name: "Bàn giao phòng" })
     .waitFor();
-  console.log("NAVIGATE");
-  await page.goto("http://127.0.0.1:4300/owner/billing");
+  assert.equal(await page.locator(".status").textContent(), "ACTIVE");
+  assert.equal(hold.status, "CONSUMED");
+  assert.equal(room.status, "OCCUPIED");
+  console.log("BILLING");
+  await page.goto(origin + "/owner/billing");
   await page.getByRole("button", { name: "Hóa đơn", exact: true }).click();
-  await page.getByLabel("Hợp đồng và người thuê").selectOption(ids.contract);
-  assert.equal(await page.locator('form input[type="date"]').count(), 0);
-  await page.getByText("Hạn thanh toán được xác định khi phát hành hóa đơn.").waitFor();
-  await page
-    .getByRole("button", { name: "+ Thêm khoản thu", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "+ Thêm khoản thu", exact: true })
-    .click();
-  const lines = page.locator(".line");
-  await lines.nth(1).locator("select").selectOption("ELECTRICITY");
-  await lines.nth(1).getByLabel("Nội dung").fill("Điện");
-  await lines.nth(1).getByLabel("Số lượng").fill("150");
-  await lines.nth(1).getByLabel("Đơn giá (đ)").fill("3.500");
-  await lines.nth(2).locator("select").selectOption("WATER");
-  await lines.nth(2).getByLabel("Nội dung").fill("Nước");
-  await lines.nth(2).getByLabel("Số lượng").fill("15");
-  await lines.nth(2).getByLabel("Đơn giá (đ)").fill("15.000");
-  await page.getByText("Tạm tính: 2.550.000 đ").waitFor();
-  await lines.nth(0).getByLabel("Đơn giá (đ)").fill("1.8");
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Tạo hóa đơn nháp", exact: true })
-      .isDisabled(),
-    true,
-  );
-  await lines.nth(0).getByLabel("Đơn giá (đ)").fill("1.800.000");
-  await page
-    .getByRole("button", { name: "Tạo hóa đơn nháp", exact: true })
-    .click();
+  const periodPanel = page.locator("section.panel").filter({
+    has: page.getByRole("heading", { name: "Hóa đơn kỳ thuê", exact: true }),
+  });
+  await periodPanel.getByLabel("Hợp đồng và người thuê").selectOption(ids.contract);
+  await periodPanel.getByRole("button", { name: "Tra cứu kỳ thuê" }).click();
+  await periodPanel.getByRole("button", { name: "Lập hóa đơn kỳ thuê" }).click();
+  await page.getByText("Đã lập hóa đơn nháp theo kỳ thuê.", { exact: true }).waitFor();
+  await page.locator(".totals").getByText("2.550.000 đ", { exact: true }).first().waitFor();
+  assert.equal(invoice.tenantUserId, ids.user);
   await page.getByText("Hạn thanh toán sẽ có sau khi phát hành.").waitFor();
   await page.getByLabel("Xác nhận phát hành hóa đơn này").check();
   await page.getByRole("button", { name: "Phát hành", exact: true }).click();
   await page.getByText("Đã phát hành hóa đơn.", { exact: true }).waitFor();
   await page.getByText("Hạn: 09/12/2026", { exact: true }).waitFor();
+  const approvalAmount = page.getByLabel("Số tiền được phép thu (đ)");
+  const approvePartial = page.getByRole("button", { name: "Ghi nhận phê duyệt" });
+  await page.getByLabel("Lý do phê duyệt").fill("Thỏa thuận thanh toán từng phần QA");
+  await approvalAmount.fill("1.8");
+  assert.equal(await approvePartial.isDisabled(), true);
+  await approvalAmount.fill("1.000.000");
+  await approvePartial.click();
+  const approvals = page.getByLabel("Phê duyệt cho khoản thu từng phần");
+  await approvals.locator("option").filter({ hasText: "Thỏa thuận thanh toán từng phần QA" }).waitFor({ state: "attached" });
+  await approvals.selectOption(partialApproval.id);
   await page.getByLabel("Số tiền (đ)", { exact: true }).fill("1.000.000");
   await page
     .getByLabel("Mã phiếu tiền mặt / mã giao dịch ngân hàng")
@@ -356,13 +406,15 @@ const server = http.createServer((req, res) => {
     1,
   );
   assert.deepEqual(errors, []);
+  assert.deepEqual(unhandled, []);
   console.log(
     "PASS: receipt create/verify/approve → create draft → apply deposit → top up/verify/apply remaining 1,000,000 → activate → invoice 2,550,000 VND → issue → manual payment 1,000,000 → debt 1,550,000. Fixture APIs; not live backend.",
   );
   await browser.close();
   server.close();
-})().catch((e) => {
+})().catch(async (e) => {
   console.error(e);
+  await browser?.close();
   server.close();
-  process.exit(1);
+  process.exitCode = 1;
 });

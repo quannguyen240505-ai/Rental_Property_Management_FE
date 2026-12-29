@@ -1,0 +1,134 @@
+dialog {
+  width: min(100% - 32px, 510px);
+  max-height: min(90dvh, 680px);
+  padding: 0;
+  border: 1px solid #d9e6e1;
+  border-radius: 20px;
+  background: #fff;
+  color: #172c29;
+  box-shadow: 0 24px 72px #112c3240;
+  font: 14px/1.5 var(--rp-font);
+}
+
+dialog::backdrop {
+  background: #102d2bc2;
+}
+form {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+p,
+h2,
+dl,
+dd {
+  margin: 0;
+}
+h2 {
+  margin: 10px 0 4px;
+  font-size: 24px;
+  line-height: 1.2;
+}
+header p,
+dt,
+.expiration {
+  color: #506660;
+}
+
+.dialog-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  background: #e8f6f2;
+  color: var(--rp-emerald-600);
+}
+
+.booking {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f2f7f5;
+}
+.booking div {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  gap: 8px;
+}
+dd {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.duration {
+  display: grid;
+  gap: 7px;
+}
+.duration label {
+  font-weight: 650;
+}
+.expiration strong {
+  display: block;
+  color: #173a36;
+}
+.feedback {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f2f7f5;
+}
+.feedback.error {
+  background: #fff1f1;
+  color: #a22424;
+}
+footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button,
+select {
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid #b9ccc5;
+  border-radius: 8px;
+  background: #fff;
+  color: #173a36;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  font-weight: 650;
+}
+button:hover:not(:disabled) {
+  background: #f0f7f4;
+}
+button.primary {
+  background: var(--rp-emerald-600);
+  border-color: var(--rp-emerald-600);
+  color: #fff;
+}
+button.primary:hover:not(:disabled) {
+  background: var(--rp-emerald-900);
+}
+button:disabled,
+select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+:is(select, button):focus-visible {
+  outline: 2px solid var(--rp-emerald-600);
+  outline-offset: 3px;
+}
+
+@media (max-width: 440px) {
+  form {
+    padding: 18px;
+  }
+  footer > button {
+    flex: 1 1 auto;
+  }
+}

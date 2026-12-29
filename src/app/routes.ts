@@ -81,7 +81,8 @@ export const routes: Routes = [
   {
     path: "payments/receipts/me",
     canActivate: [customerReceiptGuard],
-    loadComponent: () => import("./features/payment/cash-reconciliation.component").then((m) => m.CashReconciliationComponent),
+    loadComponent: () =>
+      import("./features/payment/personal-receipts.component").then((m) => m.PersonalReceiptsComponent),
   },
   {
     path: "payments/cash-handovers",

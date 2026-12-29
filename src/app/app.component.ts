@@ -104,8 +104,13 @@ export class AppComponent {
   isFullWidthPage(): boolean {
     if (this.isPublicPage()) return true;
     const path = this.currentUrl().split("?")[0];
-    return ["/owner", "/tenant", "/notifications"].some(
-      (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+    return (
+      path === "/viewings/manage" ||
+      path === "/payments/deposit-receipts" ||
+      path === "/payments/receipts/me" ||
+      ["/owner", "/tenant", "/notifications"].some(
+        (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+      )
     );
   }
 
