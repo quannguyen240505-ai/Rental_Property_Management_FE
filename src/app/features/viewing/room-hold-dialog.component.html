@@ -1,0 +1,91 @@
+<dialog
+  #dialog
+  aria-labelledby="hold-dialog-title"
+  aria-describedby="hold-consequences"
+  (cancel)="onCancel($event)"
+  (close)="dismissed.emit()"
+>
+  <form (submit)="submit($event)">
+    <header>
+      <span class="dialog-icon" aria-hidden="true">
+        <svg
+          width="23"
+          height="23"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <rect x="5" y="10" width="14" height="11" rx="2" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+        </svg>
+      </span>
+      <h2 id="hold-dialog-title">Giữ phòng</h2>
+      <p id="hold-consequences">
+        Phòng sẽ chuyển sang chờ xác minh và tạm ngừng nhận lượt giữ mới. Phiếu thu cọc được lập ở bước sau.
+      </p>
+    </header>
+    <dl class="booking">
+      <div>
+        <dt>Phòng</dt>
+        <dd>{{ details()?.room }}</dd>
+      </div>
+      <div>
+        <dt>Khu trọ</dt>
+        <dd>{{ details()?.property }}</dd>
+      </div>
+      <div>
+        <dt>Lịch đã xem</dt>
+        <dd>{{ details()?.appointment }}</dd>
+      </div>
+      @if (details()?.customer; as customer) {
+        <div>
+          <dt>Khách hàng</dt>
+          <dd>{{ customer }}</dd>
+        </div>
+      }
+    </dl>
+    <div class="duration">
+      <label for="hold-duration">Thời hạn giữ</label>
+      <select
+        id="hold-duration"
+        [value]="hours()"
+        (change)="hours.set(+$any($event.target).value)"
+        [disabled]="submitting()"
+        autofocus
+      >
+        @for (duration of durations; track duration) {
+          <option [value]="duration" [selected]="hours() === duration">
+            {{ duration === 72 ? 'Tối đa 72 giờ' : duration + ' giờ' }}
+          </option>
+        }
+      </select>
+      <p class="expiration">
+        Dự kiến hết hạn <strong>{{ expiration() }} (giờ Việt Nam)</strong>
+      </p>
+    </div>
+    @if (submitting() || checking()) {
+      <p class="feedback" role="status">
+        {{ submitting() ? 'Đang tạo lượt giữ phòng…' : 'Đang kiểm tra trạng thái giữ phòng…' }}
+      </p>
+    }
+    @if (error()) {
+      <p class="feedback error" role="alert">{{ error() }}</p>
+    }
+    @if (blocked() && !checking()) {
+      <p class="feedback" role="status">{{ blocked() }}</p>
+    }
+    <footer>
+      <button type="button" (click)="close()" [disabled]="submitting()">Đóng</button>
+      <button
+        type="submit"
+        class="primary"
+        [disabled]="submitting() || checking() || !!blocked() || !expiration()"
+      >
+        Xác nhận giữ phòng
+      </button>
+    </footer>
+  </form>
+</dialog>

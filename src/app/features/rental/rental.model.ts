@@ -5,6 +5,7 @@ export interface RentalContract {
   id: string;
   roomId: string;
   tenantProfileId: string;
+  holdId?: string | null;
   status: RentalContractStatus;
   startDate: string;
   endDate: string;

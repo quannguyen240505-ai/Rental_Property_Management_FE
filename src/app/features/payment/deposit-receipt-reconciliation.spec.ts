@@ -144,7 +144,7 @@ describe("Lost receipt response reconciliation", () => {
     const button = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll("button"),
     ).find((element) =>
-      element.textContent?.includes("Kiểm tra khoản thu chưa rõ kết quả"),
+      element.textContent?.includes("Kiểm tra phiếu thu gốc"),
     );
     expect(button).toBeDefined();
     button!.click();
@@ -164,7 +164,7 @@ describe("Lost receipt response reconciliation", () => {
     expect(component.unresolvedCollection()).toBeNull();
     expect(fixture.nativeElement.textContent).toContain("DC-ORIGINAL");
     expect(fixture.nativeElement.textContent).toContain(receiptId);
-    expect(fixture.nativeElement.textContent).toContain("1,000");
+    expect(fixture.nativeElement.textContent).toContain("1.000");
     expect(postCount).toBe(1);
     http.expectNone((req) => req.method === "POST");
     http.expectNone(endpoint);

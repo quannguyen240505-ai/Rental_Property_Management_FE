@@ -15,18 +15,33 @@
     <h2>Thông tin hợp đồng</h2>
 
     <div class="form-grid">
-      <app-room-picker
-        [disabled]="saving() || loadingSelection()"
-        (selection)="selectRoom($event)"
-      ></app-room-picker>
+      @if (linkedSelection()) {
+        <div class="form-field">
+          @if (linkedRoom(); as room) {
+            <strong>Phòng {{ room.code }} — {{ room.title }}</strong>
+          }
+          @if (loadingSelection()) {
+            <p role="status">Đang kiểm tra lượt giữ phòng…</p>
+          }
+          <button type="button" (click)="reloadLinkedRoom()" [disabled]="saving() || loadingSelection()">
+            Kiểm tra lại lượt giữ
+          </button>
+        </div>
+      } @else {
+        <app-room-picker
+          [disabled]="saving() || loadingSelection()"
+          (selection)="selectRoom($event)"
+        ></app-room-picker>
+      }
       <div class="form-field">
         <label for="tenantProfileId">Người thuê</label
         ><select
           id="tenantProfileId"
-          [value]="tenantProfileId()"
-          (change)="tenantProfileId.set($any($event.target).value)"
+          [ngModel]="tenantProfileId()"
+          (ngModelChange)="selectTenant($event)"
+          [ngModelOptions]="{ standalone: true }"
           required
-          [disabled]="saving() || loadingSelection() || !roomId() || !tenantProfileId()"
+          [disabled]="saving() || loadingSelection() || creatingTenant() || !tenantsLoaded() || tenantProfileConflict() || !roomId()"
         >
           <option value="">Chọn người thuê</option>
           @for(t of tenants();track t.id){@if(!requiredCustomer ||
@@ -37,6 +52,9 @@
           }}
         </select>
       </div>
+      @if (!tenantsLoaded()) {
+        <button type="button" (click)="loadTenants()">Tải lại hồ sơ người thuê</button>
+      }
       <details class="form-field">
         <summary>Khách hàng chưa có hồ sơ người thuê?</summary>
         <label
@@ -52,7 +70,7 @@
         ><button
           type="button"
           (click)="createTenant()"
-          [disabled]="!selectedUser || loadingSelection()"
+          [disabled]="!selectedUser || saving() || loadingSelection() || creatingTenant() || !tenantsLoaded() || tenantProfileConflict() || (linkedSelection() && !roomId())"
         >
           Tạo hồ sơ từ tài khoản
         </button>
@@ -131,7 +149,7 @@
       <button
         type="submit"
         class="save-btn"
-        [disabled]="saving() || loadingSelection() || !roomId() || !tenantProfileId()"
+        [disabled]="!canSubmit()"
       >
         {{ saving() ? "Đang tạo..." : "Tạo hợp đồng" }}
       </button>

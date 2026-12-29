@@ -1,5 +1,6 @@
 import { HttpClient } from "@angular/common/http";
 import { Injectable, inject } from "@angular/core";
+import type { RoomHold } from "../features/viewing/room-hold.model";
 export interface TenantProfile {
   id: string;
   userId: string | null;
@@ -20,6 +21,8 @@ export interface RoomEligibility {
   propertyId: string;
   eligible: boolean;
   roomStatus: string;
+  requiresHoldId: boolean;
+  holdStatus: string | null;
   holdId: string | null;
   customerId: string | null;
   reason: string | null;
@@ -59,7 +62,7 @@ export class DemoDataService {
     );
   }
   approveHold(id: string, verificationReference: string) {
-    return this.http.post(
+    return this.http.post<RoomHold>(
       "/api/room-holds/" + encodeURIComponent(id) + "/approve",
       { verificationReference },
     );
