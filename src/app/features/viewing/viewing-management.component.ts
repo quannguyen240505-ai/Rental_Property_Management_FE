@@ -24,7 +24,7 @@ import { UserManagementService } from '../users/user-management/user-management.
 import { HOLD_STATUS_LABELS, RoomHold, holdExpiration, roomHoldError } from './room-hold.model';
 import { RoomHoldService } from './room-hold.service';
 import { RoomHoldDialogComponent } from './room-hold-dialog.component';
-import { viewingDate, viewingDateTime, viewingTimestamp, viewingTimeRange } from './viewing-management-time';
+import { isOnTimeApprovedHold, viewingDate, viewingDateTime, viewingTimestamp, viewingTimeRange } from './viewing-management-time';
 
 type Filter = 'ALL' | ViewingStatus;
 
@@ -442,7 +442,7 @@ export class ViewingManagementComponent {
 
   isPastHoldDeadline(hold: RoomHold): boolean {
     return (
-      (hold.status === 'PENDING_VERIFICATION' || hold.status === 'APPROVED') &&
+      hold.status === 'PENDING_VERIFICATION' &&
       viewingTimestamp(hold.expiresAt) <= this.currentTime()
     );
   }
@@ -450,9 +450,9 @@ export class ViewingManagementComponent {
   canContinueToDeposit(hold: RoomHold): boolean {
     return (
       this.isManager() &&
-      viewingTimestamp(hold.expiresAt) > this.currentTime() &&
-      ((hold.status === 'PENDING_VERIFICATION' && hold.roomStatus === 'RESERVED_PENDING') ||
-        (this.role() === 'OWNER' && hold.status === 'APPROVED' && hold.roomStatus === 'RESERVED'))
+      ((hold.status === 'PENDING_VERIFICATION' && hold.roomStatus === 'RESERVED_PENDING' &&
+        viewingTimestamp(hold.expiresAt) > this.currentTime()) ||
+        (this.role() === 'OWNER' && isOnTimeApprovedHold(hold) && hold.roomStatus === 'RESERVED'))
     );
   }
 

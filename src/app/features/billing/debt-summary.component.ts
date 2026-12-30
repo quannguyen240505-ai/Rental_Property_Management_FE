@@ -20,9 +20,7 @@ import { formatVnd } from "../../shared/vnd-money.directive";
     <section class="debt">
       <div class="dashboard-head">
         <div>
-          <span class="eyebrow">FINANCE OVERVIEW</span>
-          <h2>Tổng quan tài chính</h2>
-          <p>Theo dõi hóa đơn và tình hình thu tiền</p>
+          <h2>{{ mine ? "Tổng quan thanh toán" : "Tổng quan công nợ" }}</h2>
         </div>
         <button type="button" (click)="load()" [disabled]="busy()">
           {{ busy() ? "Đang tải..." : "Cập nhật công nợ" }}
@@ -30,43 +28,35 @@ import { formatVnd } from "../../shared/vnd-money.directive";
       </div>
 
       @if (summary(); as s) {
-        <div class="values">
+        <div class="values" [attr.aria-busy]="busy()">
           <article class="metric issued">
-            <span class="metric-icon">01</span>
             <span>Tổng đã phát hành</span>
-            <strong>{{ money(s.totalAmount) }} đ</strong>
-            <small>Giá trị hóa đơn</small>
+            <strong>{{ money(s.totalAmount) }} VNĐ</strong>
           </article>
 
           <article class="metric paid">
-            <span class="metric-icon">02</span>
             <span>Đã thanh toán</span>
-            <strong>{{ money(s.paidAmount) }} đ</strong>
-            <small>Doanh thu đã thu</small>
+            <strong>{{ money(s.paidAmount) }} VNĐ</strong>
           </article>
 
           <article class="metric outstanding">
-            <span class="metric-icon">03</span>
-            <span>Còn phải thu</span>
-            <strong>{{ money(s.outstandingAmount) }} đ</strong>
-            <small>Công nợ hiện tại</small>
+            <span>{{ mine ? "Còn phải trả" : "Còn phải thu" }}</span>
+            <strong>{{ money(s.outstandingAmount) }} VNĐ</strong>
           </article>
 
           <article class="metric overdue">
-            <span class="metric-icon">04</span>
             <span>Đã quá hạn</span>
-            <strong>{{ money(s.overdueAmount) }} đ</strong>
-            <small>Cần theo dõi</small>
+            <strong>{{ money(s.overdueAmount) }} VNĐ</strong>
           </article>
         </div>
 
         <div class="progress-panel">
           <div class="progress-head">
-            <b>Tiến độ thu tiền</b>
+            <b>{{ mine ? "Tiến độ thanh toán" : "Tiến độ thu tiền" }}</b>
             <strong>{{ collectionRate(s) }}%</strong>
           </div>
           <div class="track" role="progressbar"
-            aria-label="Tiến độ thu tiền"
+            [attr.aria-label]="mine ? 'Tiến độ thanh toán' : 'Tiến độ thu tiền'"
             [attr.aria-valuenow]="collectionRate(s)"
             aria-valuemin="0" aria-valuemax="100">
             <div class="fill"
@@ -74,8 +64,7 @@ import { formatVnd } from "../../shared/vnd-money.directive";
             </div>
           </div>
           <small>
-            Đã thu {{ money(s.paidAmount) }} đ
-            / {{ money(s.totalAmount) }} đ
+            {{ mine ? "Đã trả" : "Đã thu" }} {{ money(s.paidAmount) }} VNĐ / {{ money(s.totalAmount) }} VNĐ
           </small>
         </div>
       }
@@ -108,13 +97,6 @@ import { formatVnd } from "../../shared/vnd-money.directive";
       margin-bottom: 24px;
     }
 
-    .eyebrow {
-      color: #0f766e;
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 2px;
-    }
-
     h2 {
       margin: 6px 0;
       font-size: 1.55rem;
@@ -135,12 +117,14 @@ import { formatVnd } from "../../shared/vnd-money.directive";
     .metric {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      padding: 20px;
+      gap: 6px;
+      padding: 14px 16px;
       border-radius: 16px;
       border: 1px solid currentColor;
       min-width: 0;
     }
+
+    .metric strong { font-variant-numeric: tabular-nums; }
 
     .issued {
       background: #eff6ff;
@@ -164,17 +148,6 @@ import { formatVnd } from "../../shared/vnd-money.directive";
       background: #fef2f2;
       color: #b91c1c;
       border-color: #fecaca;
-    }
-
-    .metric-icon {
-      width: 36px;
-      height: 36px;
-      display: grid;
-      place-items: center;
-      background: #ffffffbb;
-      border-radius: 10px;
-      font-size: 13px;
-      font-weight: 800;
     }
 
     .metric strong {

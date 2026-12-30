@@ -60,16 +60,6 @@
         <h2 id="hold-context-title">Thông tin giữ phòng</h2>
         <div class="context-actions">
           <a class="text-link" routerLink="/payments/deposit-receipts">Tra cứu lượt giữ khác</a>
-          @if (activeHold()) {
-            <button
-              class="button secondary"
-              type="button"
-              (click)="retryLinkedHold()"
-              [disabled]="busy() || selectionBusy()"
-            >
-              Cập nhật trạng thái
-            </button>
-          }
         </div>
       </div>
       @if (linkedError()) {
@@ -92,7 +82,7 @@
             <dd>{{ customerName(hold.customerId) }}</dd>
           </div>
           <div>
-            <dt>Hạn giữ (giờ Việt Nam)</dt>
+            <dt>Hạn duyệt (giờ Việt Nam)</dt>
             <dd>
               <time [attr.datetime]="hold.expiresAt">{{ date(hold.expiresAt, "+07:00") }}</time>
             </dd>
@@ -117,10 +107,19 @@
 
   @if (linkedHoldId() === null || activeHold()) {
     <section class="panel progress" aria-labelledby="progress-title">
-      <h2 id="progress-title">Tiến độ xử lý</h2>
+      <div class="section-heading progress-head">
+        <h2 id="progress-title">Tiến độ giữ phòng</h2>
+        @if (activeHold()) {
+          <button class="button secondary" type="button" (click)="refreshProgress()"
+            [disabled]="busy() || selectionBusy() || confirmVerification()">
+            {{ selectionBusy() ? "Đang cập nhật…" : "Cập nhật tiến độ" }}
+          </button>
+        }
+      </div>
       <ol class="steps">
         @for (step of progress(); track step.label; let i = $index) {
-          <li [attr.data-state]="step.state">
+          <li [attr.data-state]="step.state === 'current' && i !== currentProgressIndex() ? 'waiting' : step.state"
+            [attr.aria-current]="i === currentProgressIndex() ? 'step' : null">
             <span class="step-marker" aria-hidden="true">
               @if (step.state === "done") {
                 <svg class="icon" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></svg>
@@ -134,6 +133,15 @@
           </li>
         }
       </ol>
+      @if (currentProgressIndex() >= 0) {
+        <p class="progress-next" role="status"><strong>Bước tiếp theo</strong>
+          {{ progress()[currentProgressIndex()].detail }}
+        </p>
+      } @else if (contractLink()?.existingId) {
+        <p class="progress-next" role="status"><strong>Bước tiếp theo</strong> Mở hợp đồng đã tạo ở bên dưới.</p>
+      } @else if (canOpenContract()) {
+        <p class="progress-next" role="status"><strong>Bước tiếp theo</strong> Tạo hợp đồng thuê từ lượt giữ đã duyệt.</p>
+      }
     </section>
   }
 
@@ -312,9 +320,9 @@
             <div class="summary-title">
               <div>
                 <span class="muted">Số tiền đã ghi nhận</span>
-                <p class="amount">{{ money(item.amount) }} <span>₫</span></p>
+                <p class="amount">{{ money(item.amount) }} <span>VNĐ</span></p>
               </div>
-              <span class="badge" [attr.data-status]="item.status">{{ receiptLabel(item.status) }}</span>
+              <span class="badge" [attr.data-status]="displayedReceiptStatus()">{{ receiptLabel(displayedReceiptStatus()) }}</span>
             </div>
             <dl class="receipt-grid">
               <div>

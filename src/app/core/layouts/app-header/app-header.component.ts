@@ -7,6 +7,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   output,
   signal,
   viewChild,
@@ -18,6 +19,7 @@ import { filter, finalize, map } from "rxjs";
 
 import { AuthService } from "../../auth/auth.service";
 import { roleHome } from "../../auth/role-home";
+import { ProfileService } from "../../../features/users/profile/profile.service";
 import { NotificationService } from "../../../features/notifications/notification.service";
 import { UserNotification } from "../../../features/notifications/notification.model";
 import { notificationTarget } from "../../../features/notifications/notification-target";
@@ -28,6 +30,13 @@ interface NavigationLink {
   readonly exact?: boolean;
   readonly activeSection?: string;
 }
+
+const ACCOUNT_ROLES: Record<string, string> = {
+  OWNER: "Chủ trọ",
+  STAFF: "Nhân viên",
+  CUSTOMER: "Khách hàng",
+  TENANT: "Người thuê",
+};
 
 type GroupId = "management" | "leasing" | "finance";
 type MenuId = GroupId | "navigation" | "account" | "notifications";
@@ -111,7 +120,20 @@ const ROLE_LINKS = new Map<string, readonly NavigationLink[]>([
   styleUrl: "./app-header.component.css",
 })
 export class AppHeaderComponent {
+  readonly workspace = input(false);
   readonly auth = inject(AuthService);
+  private readonly profile = inject(ProfileService);
+  private readonly account = signal<{ session: number; userId: string; name: string } | null>(null);
+  protected readonly accountRole = computed(() => ACCOUNT_ROLES[this.auth.role() ?? ""] ?? "Tài khoản");
+  protected readonly accountName = computed(() => {
+    const account = this.account();
+    return account?.session === this.auth.activeSessionId() && account.userId === this.auth.userId() ? account.name : "";
+  });
+  protected readonly accountInitials = computed(() => {
+    const words = (this.accountName() || this.accountRole()).split(/\s+/);
+    const last = words[words.length - 1];
+    return (words.length > 1 ? words[0][0] + last[0] : last[0]).toLocaleUpperCase("vi");
+  });
   readonly notifications = inject(NotificationService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -156,6 +178,21 @@ export class AppHeaderComponent {
   constructor() {
     // Prevent one account seeing a menu left open by the preceding account.
     effect(() => { this.auth.activeSessionId(); this.closeMenu(); });
+    effect((onCleanup) => {
+      const session = this.auth.activeSessionId();
+      const userId = this.auth.userId();
+      this.account.set(null);
+      if (session === null || !userId) return;
+      const request = this.profile.getProfile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (profile) => {
+          if (session === this.auth.activeSessionId() && userId === this.auth.userId() && profile?.id === userId) {
+            this.account.set({ session, userId, name: profile.fullName?.trim() || profile.username?.trim() || "" });
+          }
+        },
+        error: () => { /* Keep the role label when the profile is unavailable. */ },
+      });
+      onCleanup(() => request.unsubscribe());
+    });
     this.router.events.pipe(filter(event => event instanceof NavigationEnd), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => { if (this.openMenu() === "notifications") this.closeMenu(); });
     afterNextRender({

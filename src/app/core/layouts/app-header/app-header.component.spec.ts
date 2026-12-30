@@ -2,9 +2,11 @@ import { Component, signal, WritableSignal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { vi } from "vitest";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { UserNotification } from "../../../features/notifications/notification.model";
 
+import { ProfileService } from "../../../features/users/profile/profile.service";
+import { UserProfile } from "../../../features/users/profile/profile.model";
 import { AuthService } from "../../auth/auth.service";
 import { NotificationService } from "../../../features/notifications/notification.service";
 import { AppHeaderComponent } from "./app-header.component";
@@ -24,6 +26,8 @@ describe("AppHeaderComponent", () => {
   const markAllAsRead = vi.fn(() => of(notices()));
   const token = signal<string | null>("test-token");
   const role = signal<string | null>("TENANT");
+  const userId = signal("user-1");
+  const getProfile = vi.fn();
 
   beforeEach(async () => {
     vi.stubGlobal("ResizeObserver", class {
@@ -36,6 +40,8 @@ describe("AppHeaderComponent", () => {
     unreadCount = signal(0); notices.set([]); getMine.mockClear(); markAsRead.mockReset(); markingAll.set(false); markAllAsRead.mockClear();
     token.set("test-token");
     role.set("TENANT");
+    userId.set("user-1");
+    getProfile.mockReset().mockReturnValue(of({ id: "user-1", fullName: "Nguyễn Minh An" }));
     await TestBed.configureTestingModule({
       imports: [AppHeaderComponent],
       providers: [
@@ -47,8 +53,9 @@ describe("AppHeaderComponent", () => {
         ]),
         {
           provide: AuthService,
-          useValue: { token, role, activeSessionId: () => token() ? 1 : null },
+          useValue: { token, role, userId, activeSessionId: () => token() ? 1 : null },
         },
+        { provide: ProfileService, useValue: { getProfile } },
         { provide: NotificationService, useValue: { unreadCount, items:notices, getMine, markAsRead, markingAll, markAllAsRead } },
       ],
     }).compileComponents();
@@ -81,6 +88,35 @@ describe("AppHeaderComponent", () => {
   function paths(selector: string): (string | null)[] {
     return Array.from(root.querySelectorAll(selector), (link) => link.getAttribute("href"));
   }
+
+  it("shows account initials, Vietnamese role and clears the preceding account", () => {
+    expect(root.querySelector(".rp-header__account-label")?.textContent).toContain("Nguyễn Minh An");
+    expect(root.querySelector(".rp-header__account-label")?.textContent).toContain("Người thuê");
+    expect(root.querySelector(".rp-header__avatar")?.textContent?.trim()).toBe("NA");
+    const pending = new Subject<UserProfile>();
+    getProfile.mockReturnValue(pending);
+    userId.set("user-2");
+    role.set("STAFF");
+    fixture.detectChanges();
+    pending.next({ id: "user-1", fullName: "Tên của phiên cũ" } as UserProfile);
+    fixture.detectChanges();
+    expect(root.querySelector(".rp-header__account-label")?.textContent?.trim()).toBe("Nhân viên");
+    pending.next({ id: "user-2", fullName: "Trần Bảo" } as UserProfile);
+    fixture.detectChanges();
+    expect(root.querySelector(".rp-header__account-label")?.textContent).toContain("Trần Bảo");
+  });
+
+  it("uses role-scoped sidebar groups and marks the active contract route", async () => {
+    fixture.componentRef.setInput("workspace", true);
+    role.set("OWNER");
+    await TestBed.inject(Router).navigateByUrl("/owner/contracts/test");
+    fixture.detectChanges();
+    expect(root.querySelector('aside a[href="/owner/contracts"][aria-current="page"]')).not.toBeNull();
+    role.set("STAFF");
+    fixture.detectChanges();
+    expect(root.querySelector('aside a[href="/owner/contracts"]')).toBeNull();
+    expect(root.querySelector('aside a[href="/viewings/manage"]')).not.toBeNull();
+  });
 
   it("shows CUSTOMER navigation and preserves account actions", () => {
     role.set("CUSTOMER");

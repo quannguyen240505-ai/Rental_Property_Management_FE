@@ -395,3 +395,71 @@ button.rp-header__bell:hover, button.rp-header__bell.is-current { background:#ff
 .rp-notice-popover button:focus-visible, .rp-notice-all:focus-visible { outline:2px solid #12825c; outline-offset:-3px; }
 .rp-notice-popover button:disabled { opacity:.65; cursor:default; }
 @media(max-width:700px){.rp-header__notification{position:static}.rp-notice-popover{left:12px;right:12px;top:calc(100% + 6px);width:auto;max-width:none}}
+
+.rp-header__avatar {
+  background: #d8f4e7;
+  color: var(--rp-emerald-950);
+  font-size: .8rem;
+  font-weight: 750;
+  flex: 0 0 34px;
+}
+.rp-header__account-label {
+  text-align: left;
+  line-height: 1.24;
+  max-width: 11.5rem;
+}
+.rp-header__account-label strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-header__account-label strong + span {
+  color: #c2ebdb;
+  font-size: .72rem;
+  font-weight: 500;
+}
+
+.rp-workspace { display: none; }
+
+@media (min-width: 1240px) {
+  .rp-header--workspace .rp-header__nav { visibility: hidden; }
+  .rp-workspace {
+    display: block;
+    position: fixed;
+    inset: var(--rp-header-height) auto 0 0;
+    width: var(--rp-sidebar-width);
+    overflow-y: auto;
+    padding: 18px 13px 22px;
+    background: var(--rp-surface);
+    border-right: 1px solid var(--rp-border);
+  }
+  .rp-workspace__group { margin-block: 14px; }
+  .rp-workspace__group p {
+    margin: 0 0 4px;
+    padding: 0 12px;
+    color: var(--rp-text-muted);
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .035em;
+    text-transform: uppercase;
+  }
+  .rp-workspace a {
+    display: block;
+    padding: 9px 12px;
+    margin-bottom: 2px;
+    border-inline-start: 3px solid transparent;
+    border-radius: var(--rp-radius-sm);
+    color: var(--rp-text);
+    font-size: .86rem;
+    font-weight: 550;
+    text-decoration: none;
+  }
+  .rp-workspace a:hover { background: var(--rp-canvas); }
+  .rp-workspace a.is-current {
+    background: var(--rp-mint-100);
+    border-inline-start-color: var(--rp-emerald-600);
+    color: var(--rp-emerald-950);
+    font-weight: 700;
+  }
+}

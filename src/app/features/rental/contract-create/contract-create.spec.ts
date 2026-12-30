@@ -10,11 +10,14 @@ import { vi } from "vitest";
 import { ContractCreate } from "./contract-create";
 import { RentalService } from "../rental.service";
 import { RentalContract } from "../rental.model";
+import { DemoDataService } from "../../../shared/demo-data.service";
 
 describe("ContractCreate", () => {
   let component: ContractCreate;
   let createContractMock: ReturnType<typeof vi.fn>;
   let navigateMock: ReturnType<typeof vi.fn>;
+  let contractsMock: ReturnType<typeof vi.fn>;
+  let eligibilityMock: ReturnType<typeof vi.fn>;
 
   const roomId = "22222222-2222-4222-8222-222222222222";
   const tenantId = "11111111-1111-4111-8111-111111111111";
@@ -45,6 +48,10 @@ describe("ContractCreate", () => {
   beforeEach(async () => {
     createContractMock = vi.fn().mockReturnValue(of(mockContract));
     navigateMock = vi.fn().mockResolvedValue(true);
+    contractsMock = vi.fn().mockReturnValue(of([]));
+    eligibilityMock = vi.fn().mockReturnValue(of({
+      roomId, eligible: true, roomStatus: "AVAILABLE", requiresHoldId: false, holdId: null,
+    }));
 
     await TestBed.configureTestingModule({
       imports: [ContractCreate],
@@ -52,7 +59,10 @@ describe("ContractCreate", () => {
         provideHttpClient(),
         {
           provide: RentalService,
-          useValue: { createContract: createContractMock },
+          useValue: { createContract: createContractMock, getContracts: contractsMock },
+        },
+        {
+          provide: DemoDataService, useValue: { roomEligibility: eligibilityMock },
         },
         {
           provide: Router,
@@ -67,6 +77,18 @@ describe("ContractCreate", () => {
 
     const fixture = TestBed.createComponent(ContractCreate);
     component = fixture.componentInstance;
+  });
+
+  it("suggests a month of rent until the owner enters a separate deposit", () => {
+    component.setRentAmount(10000);
+    expect(component.depositRequired()).toBe(10000);
+    component.setDepositRequired(0);
+    component.setRentAmount(20000);
+    expect(component.depositRequired()).toBe(0);
+    component.useMonthlyRentDeposit();
+    expect(component.depositRequired()).toBe(20000);
+    component.setRentAmount(null);
+    expect(component.depositRequired()).toBeNull();
   });
 
   it("should create component", () => {
@@ -150,8 +172,46 @@ describe("ContractCreate", () => {
 
     component.createContract();
 
-    expect(component.errorMessage()).toContain("trùng thời gian");
+    expect(component.errorMessage()).toContain("đã thay đổi");
     expect(component.saving()).toBe(false);
+  });
+
+  it("opens a matching DRAFT before trying a direct POST", () => {
+    fillValidForm();
+    contractsMock.mockReturnValue(of([mockContract]));
+    component.createContract();
+    expect(navigateMock).toHaveBeenCalledWith(["/owner/contracts", contractId]);
+    expect(createContractMock).not.toHaveBeenCalled();
+  });
+
+  it("does not POST when room eligibility has changed", () => {
+    fillValidForm();
+    eligibilityMock.mockReturnValue(of({ roomId, eligible: false, roomStatus: "OCCUPIED" }));
+    component.createContract();
+    expect(component.errorMessage()).toContain("không còn đủ điều kiện");
+    expect(createContractMock).not.toHaveBeenCalled();
+  });
+
+  it("reconciles an ambiguous POST by opening the DRAFT it created", () => {
+    fillValidForm();
+    contractsMock.mockReturnValueOnce(of([])).mockReturnValueOnce(of([mockContract]));
+    createContractMock.mockReturnValue(throwError(() => ({ status: 503 })));
+    component.createContract();
+    expect(contractsMock).toHaveBeenCalledTimes(2);
+    expect(createContractMock).toHaveBeenCalledOnce();
+    expect(navigateMock).toHaveBeenCalledWith(["/owner/contracts", contractId]);
+  });
+
+  it("does not retry an ambiguous POST while the contract list is unavailable", () => {
+    fillValidForm();
+    const offline = throwError(() => ({ status: 0 }));
+    contractsMock.mockReturnValue(offline).mockReturnValueOnce(of([]));
+    createContractMock.mockReturnValue(offline);
+    component.createContract();
+    expect(component.errorMessage()).toContain("Chưa xác nhận");
+    component.createContract();
+    expect(contractsMock).toHaveBeenCalledTimes(3);
+    expect(createContractMock).toHaveBeenCalledOnce();
   });
 
   it("should prevent duplicate requests while saving", () => {
@@ -188,7 +248,7 @@ describe("ContractCreate linked hold navigation", () => {
   };
   const hold = {
     id: holdId, roomId, propertyId, customerId, status: "APPROVED",
-    roomStatus: "RESERVED", expiresAt: "2099-12-29T09:30:00",
+    roomStatus: "RESERVED", expiresAt: "2099-12-29T09:30:00", approvedAt: "2099-12-28T09:30:00",
   };
   const room = { id: roomId, propertyId, status: "RESERVED", code: "QA101", title: "Phòng QA", monthlyRent: 3500000 };
   let http: HttpTestingController;
@@ -247,7 +307,10 @@ describe("ContractCreate linked hold navigation", () => {
 
   it.each([
     ["sai phòng", { roomId: otherId }, {}, /không thuộc phòng/],
-    ["hết hạn", { expiresAt: "2020-12-29T09:30:00" }, {}, /hết hạn/],
+    ["hết hạn", { status: "EXPIRED" }, {}, /hết hạn/],
+    ["duyệt đúng lúc hết hạn", { approvedAt: hold.expiresAt }, {}, /không còn đủ điều kiện/],
+    ["duyệt sau hạn", { approvedAt: "2100-01-01T00:00:00" }, {}, /không còn đủ điều kiện/],
+    ["thiếu thời gian duyệt", { approvedAt: null }, {}, /không còn đủ điều kiện/],
     ["đã dùng", { status: "CONSUMED", roomStatus: "OCCUPIED" }, {}, /đã được dùng/],
     ["sai khách", {}, { customerId: otherId }, /không còn đủ điều kiện/],
     ["đã hủy", { status: "CANCELLED" }, { eligible: false }, /không còn đủ điều kiện/],
@@ -292,7 +355,7 @@ describe("ContractCreate linked hold navigation", () => {
     expect(createMock).not.toHaveBeenCalled();
     latestRoom.flush({ ...eligibility, eligible: false, roomStatus: "OCCUPIED" });
     latestHold.flush({ ...hold, status: "CONSUMED", roomStatus: "OCCUPIED" });
-    expect(component.selectionError()).toContain("đã được dùng");
+    expect(component.errorMessage()).toContain("không còn đủ điều kiện");
     expect(component.roomId()).toBe("");
     expect(createMock).not.toHaveBeenCalled();
   });
@@ -316,19 +379,142 @@ describe("ContractCreate linked hold navigation", () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
-  it("blocks a second DRAFT for a hold even before that hold is consumed", async () => {
+  it("opens an existing DRAFT for a hold before attempting a second POST", async () => {
     const component = await harness.navigateByUrl(link(), ContractCreate);
     initialDirectory();
     http.expectOne(`/api/rooms/${roomId}/contract-eligibility`).flush(eligibility);
     http.expectOne(`/api/room-holds/${holdId}`).flush(hold);
     http.expectOne(`/api/rooms/${roomId}`).flush(room);
-    contractsMock.mockReturnValue(of([{ holdId, status: "DRAFT" }]));
+    const navigate = vi.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(true);
+    contractsMock.mockReturnValue(of([{ id: otherId, roomId, tenantProfileId: tenantId, holdId, status: "DRAFT" }]));
+    fillDates(component);
+    component.createContract();
+    expect(navigate).toHaveBeenCalledWith(["/owner/contracts", otherId]);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["2020-01-01T00:00:00", "2020-01-02T00:00:00"],
+    ["2020-01-02T00:00:00.000001", "2020-01-02T00:00:00.000002"],
+  ])("can submit after the deadline when approved at %s before %s", async (approvedAt, expiresAt) => {
+    const oldHold = { ...hold, approvedAt, expiresAt };
+    const component = await harness.navigateByUrl(link(), ContractCreate);
+    initialDirectory();
+    http.expectOne(`/api/rooms/${roomId}/contract-eligibility`).flush(eligibility);
+    http.expectOne(`/api/room-holds/${holdId}`).flush(oldHold);
+    http.expectOne(`/api/rooms/${roomId}`).flush(room);
+    const navigate = vi.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(true);
     fillDates(component);
     component.createContract();
     http.expectOne(`/api/rooms/${roomId}/contract-eligibility`).flush(eligibility);
-    http.expectOne(`/api/room-holds/${holdId}`).flush(hold);
-    expect(component.selectionError()).toContain("đã có hợp đồng");
-    expect(createMock).not.toHaveBeenCalled();
+    http.expectOne(`/api/room-holds/${holdId}`).flush(oldHold);
+    expect(createMock).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith(["/owner/contracts", otherId]);
+  });
+
+  it.each([
+    [false, 200], [false, 201], [true, 200], [true, 201],
+  ])("uses the canonical tenant response (linked=%s, HTTP %s)", async (linked, status) => {
+    const component = await harness.navigateByUrl(linked ? link() : path, ContractCreate);
+    http.expectOne("/api/tenant-profiles").flush([]);
+    http.expectOne("/api/users").flush([{ id: customerId, status: "ACTIVE", role: "CUSTOMER" }]);
+    if (linked) {
+      http.expectOne("/api/rooms/" + roomId + "/contract-eligibility").flush(eligibility);
+      http.expectOne("/api/room-holds/" + holdId).flush(hold);
+      http.expectOne("/api/rooms/" + roomId).flush(room);
+    } else {
+      http.expectOne("/api/properties").flush([]);
+    }
+    component.selectUser(customerId);
+    component.createTenant();
+    component.createTenant();
+    expect(component.creatingTenant()).toBe(true);
+    http.expectOne({ url: "/api/tenant-profiles", method: "POST" }).flush(
+      { id: tenantId, userId: customerId }, { status, statusText: status === 201 ? "Created" : "OK" },
+    );
+    expect(component.tenantProfileId()).toBe(tenantId);
+    component.selectUser(customerId);
+    component.createTenant();
+    http.expectNone({ url: "/api/tenant-profiles", method: "POST" });
+  });
+
+  it.each([[404, "Không tìm thấy"], [422, "không đủ điều kiện"]])(
+    "shows account validation failure HTTP %s", async (status, message) => {
+      const component = await harness.navigateByUrl(path, ContractCreate);
+      http.expectOne("/api/properties").flush([]);
+      http.expectOne("/api/tenant-profiles").flush([]);
+      http.expectOne("/api/users").flush([{ id: customerId, status: "ACTIVE", role: "CUSTOMER" }]);
+      component.selectUser(customerId);
+      component.createTenant();
+      http.expectOne({ url: "/api/tenant-profiles", method: "POST" }).flush({}, { status, statusText: "Rejected" });
+      expect(component.selectionError()).toContain(message);
+      expect(component.tenantsLoaded()).toBe(true);
+    },
+  );
+
+  it("requires a newer directory read after an ambiguous profile POST", async () => {
+    const component = await harness.navigateByUrl(path, ContractCreate);
+    http.expectOne("/api/properties").flush([]);
+    http.expectOne("/api/tenant-profiles").flush([]);
+    http.expectOne("/api/users").flush([{ id: customerId, status: "ACTIVE", role: "CUSTOMER" }]);
+    component.selectUser(customerId);
+    component.createTenant();
+    const post = http.expectOne({ url: "/api/tenant-profiles", method: "POST" });
+    component.loadTenants();
+    const beforeOutcome = http.expectOne({ url: "/api/tenant-profiles", method: "GET" });
+    post.flush({}, { status: 503, statusText: "Unavailable" });
+    beforeOutcome.flush([]);
+    expect(component.selectionError()).toContain("chưa sẵn sàng");
+    expect(component.tenantsLoaded()).toBe(false);
+    component.createTenant();
+    http.expectNone({ url: "/api/tenant-profiles", method: "POST" });
+
+    component.loadTenants();
+    http.expectOne({ url: "/api/tenant-profiles", method: "GET" }).flush([{ id: tenantId, userId: customerId }]);
+    component.createTenant();
+    expect(component.tenantProfileId()).toBe(tenantId);
+    http.expectNone({ url: "/api/tenant-profiles", method: "POST" });
+  });
+
+  it("keeps a changed customer selection when the previous profile POST completes", async () => {
+    const component = await harness.navigateByUrl(path, ContractCreate);
+    http.expectOne("/api/properties").flush([]);
+    http.expectOne("/api/tenant-profiles").flush([]);
+    http.expectOne("/api/users").flush([customerId, otherId].map((id) => ({
+      id, status: "ACTIVE", role: "CUSTOMER",
+    })));
+    component.selectUser(customerId);
+    component.createTenant();
+    const post = http.expectOne({ url: "/api/tenant-profiles", method: "POST" });
+    component.selectUser(otherId);
+    post.flush({ id: tenantId, userId: customerId }, { status: 201, statusText: "Created" });
+    expect(component.selectedUser).toBe(otherId);
+    expect(component.tenantProfileId()).toBe("");
+    expect(component.creatingTenant()).toBe(false);
+  });
+
+  it("does not apply a stale tenant response after switching rooms in the direct flow", async () => {
+    const component = await harness.navigateByUrl(path, ContractCreate);
+    http.expectOne("/api/properties").flush([]);
+    http.expectOne("/api/tenant-profiles").flush([]);
+    http.expectOne("/api/users").flush([{ id: customerId, status: "ACTIVE", role: "CUSTOMER" }]);
+    const selectRoom = (id: string) => {
+      component.selectRoom({ roomId: id, propertyId, room: null });
+      http.expectOne("/api/rooms/" + id + "/contract-eligibility").flush({
+        roomId: id, eligible: true, roomStatus: "AVAILABLE", requiresHoldId: false,
+        holdId: null, customerId: null,
+      });
+    };
+
+    selectRoom(roomId);
+    component.selectUser(customerId);
+    component.createTenant();
+    const post = http.expectOne({ url: "/api/tenant-profiles", method: "POST" });
+    selectRoom(otherId);
+    post.flush({ id: tenantId, userId: customerId }, { status: 201, statusText: "Created" });
+    expect(component.roomId()).toBe(otherId);
+    expect(component.tenantProfileId()).toBe("");
+    expect(component.creatingTenant()).toBe(false);
   });
 
   it.each([true, false])("ignores stale tenant POST success or error after switching hold (%s)", async (success) => {

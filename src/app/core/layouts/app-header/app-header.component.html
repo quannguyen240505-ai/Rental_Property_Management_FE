@@ -1,4 +1,4 @@
-<header class="rp-header">
+<header class="rp-header" [class.rp-header--workspace]="workspace()">
   <div class="rp-header__inner">
     <a class="rp-header__brand" [routerLink]="homeUrl()" aria-label="Rental Property - trang chính"
       (click)="closeMenu()">
@@ -130,14 +130,11 @@
           <button class="rp-header__account-trigger" aria-label="Mở tùy chọn tài khoản" type="button"
             [class.is-current]="isActive('/profile') || isActive('/change-password')"
             [attr.aria-expanded]="menuOpen()" aria-controls="rp-account-menu" (click)="toggleMenu('account')">
-            <span class="rp-header__avatar" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="8" r="3.25" stroke="currentColor" stroke-width="1.6" />
-                <path d="M5.5 20a6.5 6.5 0 0 1 13 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-              </svg>
+            <span class="rp-header__avatar" aria-hidden="true">{{ accountInitials() }}</span>
+            <span class="rp-header__account-label">
+              @if (accountName()) { <strong [title]="accountName()">{{ accountName() }}</strong> }
+              <span>{{ accountRole() }}</span>
             </span>
-
-            <span class="rp-header__account-label">Tài khoản</span>
 
             <svg class="rp-header__chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
@@ -164,3 +161,23 @@
     </div>
   </div>
 </header>
+
+@if (workspace() && groups().length) {
+  <aside class="rp-workspace" aria-label="Điều hướng công việc">
+    <nav aria-label="Phân hệ">
+      @for (link of links(); track link.path) {
+        <a [routerLink]="link.path" [class.is-current]="isHighlightedLink(link)"
+          [attr.aria-current]="isCurrentLink(link) ? 'page' : null">{{ link.label }}</a>
+      }
+      @for (group of groups(); track group.id) {
+        <div class="rp-workspace__group" role="group" [attr.aria-label]="group.label">
+          <p>{{ group.label }}</p>
+          @for (link of group.links; track link.path) {
+            <a [routerLink]="link.path" [class.is-current]="isHighlightedLink(link)"
+              [attr.aria-current]="isCurrentLink(link) ? 'page' : null">{{ link.label }}</a>
+          }
+        </div>
+      }
+    </nav>
+  </aside>
+}

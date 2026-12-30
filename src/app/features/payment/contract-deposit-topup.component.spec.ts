@@ -52,6 +52,18 @@ describe("Contract deposit top-up flow", () => {
     component.contractId = "contract";
     vi.spyOn(window, "confirm").mockReturnValue(true);
   });
+  it("totals the verified receipts separately from reported money", () => {
+    const verified = { ...reported, status: "OWNER_VERIFIED", id: "verified", amount: 5000 };
+    expect(component.verifiedAmount()).toBeNull();
+    payment.topups.mockReturnValue(of([reported, verified]));
+    component.load();
+    expect(component.verifiedAmount()).toBe(5000);
+    expect(rental.applyTopup).not.toHaveBeenCalled();
+    payment.topups.mockReturnValue(throwError(() => ({ status: 503 })));
+    component.load();
+    expect(component.verifiedAmount()).toBeNull();
+  });
+
   it("does not submit fractional, negative, zero or unsafe VND", () => {
     for (const n of [0, -1, 1.8, NaN, Number.MAX_SAFE_INTEGER + 1]) {
       component.amount = n;
@@ -97,6 +109,16 @@ describe("Contract deposit top-up flow", () => {
     component.verify(reported);
     expect(payment.verifyTopup).not.toHaveBeenCalled();
   });
+  it("requests a fresh balance and leaves the receipt unconfirmed after an apply timeout", () => {
+    const receipt = { ...reported, status: "OWNER_VERIFIED" as const };
+    const reload = vi.spyOn(component.depositRefreshRequested, "emit");
+    rental.applyTopup.mockReturnValue(throwError(() => ({ status: 503 })));
+    component.apply(receipt);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(component.isApplied(receipt)).toBe(false);
+    expect(rental.applyTopup).toHaveBeenCalledOnce();
+  });
+
   it("updates deposit from Rental authoritative summary after applying a verified receipt", () => {
     const emit = vi.spyOn(component.depositApplied, "emit");
     component.apply({ ...reported, status: "OWNER_VERIFIED" });
@@ -104,5 +126,17 @@ describe("Contract deposit top-up flow", () => {
     expect(emit).toHaveBeenCalledWith(
       expect.objectContaining({ depositRemaining: 0, depositApplied: 2000000 }),
     );
+    const receipt = { ...reported, status: "OWNER_VERIFIED" as const };
+    expect(component.isApplied(receipt)).toBe(false);
+  });
+
+  it("locks a persisted receipt on a fresh instance even when metadata is unknown", () => {
+    const receipt = { ...reported, status: "OWNER_VERIFIED" as const };
+    component.appliedReceipts = [{ depositId: "row", receiptId: receipt.id, receiptCode: receipt.id,
+      sourceType: "UNKNOWN", appliedAmount: receipt.amount, status: "APPLIED" }];
+    expect(component.isApplied(receipt)).toBe(true);
+    component.apply(receipt);
+    expect(rental.applyTopup).not.toHaveBeenCalled();
+    expect(component.isApplied({ ...receipt, id: "another-receipt" })).toBe(false);
   });
 });

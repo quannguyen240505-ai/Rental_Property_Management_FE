@@ -40,12 +40,6 @@
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04);
 }
 
-.create-card h2 {
-    color: #073b34;
-    font-size: 21px;
-    margin: 0 0 24px;
-}
-
 .form-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -83,12 +77,6 @@
 .form-field input:focus {
     outline: 2px solid #0f766e;
     outline-offset: 1px;
-}
-
-.form-note {
-    margin: 22px 0;
-    font-size: 13px;
-    color: #64748b;
 }
 
 .error-message {
@@ -157,4 +145,67 @@
     .page-header h1 {
         font-size: 24px;
     }
+}
+.create-card { padding: clamp(20px, 2.7vw, 34px); }
+.form-section { border: 0; margin: 0 0 23px; padding: 0; min-width: 0; }
+.form-section + .form-section { border-top: 1px solid var(--rp-border); }
+.form-section legend {
+    color: var(--rp-emerald-950);
+    margin-bottom: 14px;
+    padding: 0 8px 0 0;
+    font-size: 1.13rem;
+    font-weight: 700;
+}
+.form-grid { align-items: start; gap: 15px 22px; }
+.form-field input, .form-field select {
+    width: 100%;
+    min-height: 43px;
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius-sm);
+    background-color: var(--rp-surface);
+    padding: 9px 12px;
+    color: var(--rp-text);
+    font: inherit;
+}
+.form-field input:focus-visible, .form-field select:focus-visible, .text-action:focus-visible {
+    outline: 2px solid var(--rp-focus-ring);
+    outline-offset: 2px;
+}
+.form-field :disabled { cursor: not-allowed; }
+.linked-room {
+    background: var(--rp-canvas);
+    border-radius: var(--rp-radius-md);
+    padding: 11px 14px;
+}
+.profile-details {
+    grid-column: 1 / -1;
+    background: var(--rp-canvas);
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius-md);
+    padding: 11px 14px;
+}
+.profile-details summary { cursor: pointer; font-weight: 650; color: var(--rp-text); }
+.profile-details[open] label { display: grid; gap: 6px; margin-block: 10px; }
+.secondary-btn, .text-action {
+    align-self: start;
+    justify-self: start;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 650;
+    color: var(--rp-emerald-900);
+}
+.secondary-btn {
+    padding: 7px 12px;
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius-sm);
+    background: var(--rp-surface);
+}
+.text-action { border: 0; padding: 0; background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.field-hint { color: var(--rp-text-muted); }
+.form-grid .error-message { grid-column: 1 / -1; margin: 0; }
+.back-btn { background: var(--rp-surface); border: 1px solid var(--rp-border); color: var(--rp-emerald-900); }
+.back-btn:hover { background: var(--rp-mint-100); color: var(--rp-emerald-950); }
+
+@media (min-width: 1240px) and (max-width: 1450px) {
+    .form-actions { padding-inline-end: 24px; }
 }

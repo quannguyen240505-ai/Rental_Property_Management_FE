@@ -1,0 +1,24 @@
+
+:host { display: block; }
+.topup-form {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(112px, .85fr) minmax(160px, 1.35fr) max-content;
+  align-items: end;
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+.topup-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 9px;
+}
+.topup-list-header h3 { margin: 0; font-size: .96rem; }
+.topup-table { border: 1px solid var(--rp-border); border-radius: var(--rp-radius-md); overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .86rem; text-align: left; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--rp-border); }
+th { background: var(--rp-canvas); font-weight: 700; }
+tr:last-child td { border-bottom: 0; }
+.money-cell { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.receipt-code { overflow-wrap: anywhere; font-size: .82rem; color: var(--rp-text-muted); }

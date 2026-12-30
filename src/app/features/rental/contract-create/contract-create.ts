@@ -21,16 +21,16 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, ParamMap, Router, RouterLink } from "@angular/router";
-import { EMPTY, finalize, forkJoin, map, switchMap } from "rxjs";
+import { EMPTY, catchError, finalize, forkJoin, map, switchMap } from "rxjs";
 
 import { RentalService } from "../rental.service";
-import { CreateRentalContractRequest } from "../rental.model";
+import { CreateRentalContractRequest, RentalContract } from "../rental.model";
 import { RoomItem } from "../../rooms/room.model";
 import { RoomService } from "../../rooms/room.service";
 import { RoomHold } from "../../viewing/room-hold.model";
 import { RoomHoldService } from "../../viewing/room-hold.service";
 import { AuthService } from "../../../core/auth/auth.service";
-import { viewingTimestamp } from "../../viewing/viewing-management-time";
+import { isOnTimeApprovedHold } from "../../viewing/viewing-management-time";
 
 interface HoldLink {
   roomId: string;
@@ -90,6 +90,7 @@ export class ContractCreate {
   readonly loadingSelection = signal(false);
   readonly selectionError = signal("");
   selectedUser = "";
+  private customerSelectionVersion = 0;
   holdId: string | null = null;
   requiredCustomer: string | null = null;
   private roomVersion = 0;
@@ -105,6 +106,7 @@ export class ContractCreate {
       previous = current;
       ++this.roomVersion;
       ++this.tenantLoad;
+      this.usesMonthlyRentDeposit.set(true);
       this.resetRoom();
       this.tenants.set([]);
       this.tenantsLoaded.set(false);
@@ -144,19 +146,27 @@ export class ContractCreate {
   loadTenants(): void {
     const session = this.session();
     const request = ++this.tenantLoad;
+    const outcomesToReconcile = [...this.tenantCreatesToCheck];
+    const previousError = this.selectionError();
+    const version = this.roomVersion;
+    const directoryUnavailable = "Không tải được hồ sơ người thuê. Kiểm tra Rental Service.";
     this.tenantsLoaded.set(false);
     this.data.tenants().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (rows) => {
         if (session !== this.session() || request !== this.tenantLoad) return;
         this.tenants.set(rows);
-        this.tenantCreatesToCheck.clear();
+        outcomesToReconcile.forEach((key) => this.tenantCreatesToCheck.delete(key));
+        if (version === this.roomVersion && previousError === this.selectionError() &&
+            (outcomesToReconcile.length > 0 || previousError === directoryUnavailable)) {
+          this.selectionError.set("");
+        }
         this.tenantsLoaded.set(true);
         this.selectRequiredTenant();
       },
       error: () => {
         if (session !== this.session() || request !== this.tenantLoad) return;
         this.tenantProfileId.set("");
-        this.selectionError.set("Không tải được hồ sơ người thuê. Kiểm tra Rental Service.");
+        this.selectionError.set(directoryUnavailable);
       },
     });
   }
@@ -181,12 +191,34 @@ export class ContractCreate {
     }
   }
 
+  selectUser(id: string): void {
+    this.selectedUser = id;
+    ++this.customerSelectionVersion;
+  }
+
   createTenant(): void {
     const user = this.users().find((u) => u.id === this.selectedUser);
     if (!user || !this.tenantsLoaded() || this.loadingSelection() || this.saving() ||
         this.creatingTenant() || this.tenantProfileConflict() ||
         (this.linkedSelection() && !this.roomId()) ||
         (this.requiredCustomer && user.id !== this.requiredCustomer)) return;
+
+    const session = this.session();
+    const version = this.roomVersion;
+    const holdId = this.holdId;
+    const customer = this.requiredCustomer;
+    const selection = this.customerSelectionVersion;
+    const current = () => session === this.session() && version === this.roomVersion &&
+      holdId === this.holdId && customer === this.requiredCustomer;
+    const currentUser = () => current() && selection === this.customerSelectionVersion &&
+      user.id === this.selectedUser;
+    const pending = JSON.stringify([session, user.id]);
+    if (this.pendingTenantCreates.has(pending)) return;
+    if (this.tenantCreatesToCheck.has(pending)) {
+      this.tenantsLoaded.set(false);
+      this.selectionError.set("Hãy tải lại danh sách để đối chiếu kết quả tạo hồ sơ trước đó.");
+      return;
+    }
 
     const existing = this.matchingProfiles(user.id);
     if (existing.length > 1) {
@@ -199,20 +231,16 @@ export class ContractCreate {
       return;
     }
 
-    const session = this.session();
-    const version = this.roomVersion;
-    const holdId = this.holdId;
-    const customer = this.requiredCustomer;
-    const current = () => session === this.session() && version === this.roomVersion &&
-      holdId === this.holdId && customer === this.requiredCustomer;
-    const pending = JSON.stringify([session, user.id]);
-    if (this.pendingTenantCreates.has(pending)) return;
-    if (this.tenantCreatesToCheck.has(pending)) {
-      this.tenantsLoaded.set(false);
-      this.selectionError.set("Hãy tải lại danh sách để đối chiếu kết quả tạo hồ sơ trước đó.");
-      return;
-    }
-
+    const requireReload = (message: string) => {
+      if (session !== this.session()) return;
+      this.tenantCreatesToCheck.add(pending);
+      if (currentUser()) {
+        // A directory read started before this outcome cannot reconcile the write.
+        ++this.tenantLoad;
+        this.tenantsLoaded.set(false);
+        this.selectionError.set(message);
+      }
+    };
     this.pendingTenantCreates.add(pending);
     this.creatingTenant.set(true);
     this.selectionError.set("");
@@ -226,13 +254,8 @@ export class ContractCreate {
       }),
     ).subscribe({
       next: (tenant) => {
-        if (!current()) {
-          if (session === this.session()) this.tenantCreatesToCheck.add(pending);
-          return;
-        }
-        if (!tenant || tenant.userId !== user.id || !this.uuidPattern.test(tenant.id)) {
-          this.selectionError.set("Chưa xác nhận được hồ sơ vừa tạo. Hãy tải lại hồ sơ trước khi thử lại.");
-          this.tenantsLoaded.set(false);
+        if (!tenant || tenant.userId !== user.id || !this.uuidPattern.test(tenant.id) || !currentUser()) {
+          requireReload("Hãy tải lại hồ sơ người thuê để đối chiếu kết quả của yêu cầu trước.");
           return;
         }
         this.tenants.update((rows) => [...rows.filter((row) => row.id !== tenant.id), tenant]);
@@ -240,18 +263,27 @@ export class ContractCreate {
         if (!customer) this.selectTenant(tenant.id);
         this.selectedUser = "";
       },
-      error: () => {
-        if (!current()) {
-          if (session === this.session()) this.tenantCreatesToCheck.add(pending);
-          return;
+      error: (error: HttpErrorResponse) => {
+        if (this.isUncertainWrite(error)) {
+          requireReload(error.status === 503
+            ? "Dịch vụ xác minh tài khoản chưa sẵn sàng. Hãy tải lại hồ sơ trước khi thử lại."
+            : "Chưa xác nhận được kết quả tạo hồ sơ. Hãy tải lại hồ sơ trước khi thử lại.");
+        } else if (currentUser()) {
+          const messages: Record<number, string> = {
+            400: "Dữ liệu hồ sơ người thuê không hợp lệ.",
+            401: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+            403: "Bạn không có quyền tạo hồ sơ người thuê.",
+            404: "Không tìm thấy tài khoản khách hàng.",
+            422: "Tài khoản không hoạt động hoặc không đủ điều kiện tạo hồ sơ người thuê.",
+          };
+          this.selectionError.set(messages[error.status] ?? "Không thể tạo hồ sơ người thuê.");
         }
-        this.tenantsLoaded.set(false);
-        this.selectionError.set("Chưa xác nhận được kết quả tạo hồ sơ. Hãy tải lại hồ sơ trước khi thử lại.");
       },
     });
   }
 
   private resetRoom(): void {
+    this.setRentAmount(null);
     this.roomId.set("");
     this.holdId = null;
     this.requiredCustomer = null;
@@ -274,7 +306,6 @@ export class ContractCreate {
     this.resetRoom();
     this.loadingSelection.set(false);
     this.linkedSelection.set(!!(rooms.length || holds.length));
-    this.rentAmount.set(null);
     this.errorMessage.set("");
     if (!this.linkedSelection()) return;
 
@@ -302,12 +333,11 @@ export class ContractCreate {
       if (hold.status === "CONSUMED") {
         return { error: "Lượt giữ phòng này đã được dùng cho hợp đồng." };
       }
-      const deadline = viewingTimestamp(hold.expiresAt);
-      if (hold.status === "EXPIRED" || (Number.isFinite(deadline) && deadline <= Date.now())) {
+      if (hold.status === "EXPIRED") {
         return { error: "Lượt giữ phòng đã hết hạn." };
       }
       if (
-        !Number.isFinite(deadline) || hold.status !== "APPROVED" || hold.roomStatus !== "RESERVED" ||
+        !isOnTimeApprovedHold(hold) || hold.roomStatus !== "RESERVED" ||
         !eligibility || eligibility.eligible !== true || eligibility.roomStatus !== "RESERVED" ||
         eligibility.requiresHoldId !== true || eligibility.holdStatus !== "APPROVED" ||
         eligibility.holdId !== hold.id || eligibility.roomId !== hold.roomId ||
@@ -323,7 +353,6 @@ export class ContractCreate {
     const version = ++this.roomVersion;
     const session = this.session();
     this.resetRoom();
-    this.rentAmount.set(null);
     this.loadingSelection.set(true);
     forkJoin({
       result: this.linkedEligibility(link),
@@ -350,7 +379,7 @@ export class ContractCreate {
         this.roomId.set(hold.roomId);
         this.holdId = hold.id;
         this.requiredCustomer = hold.customerId;
-        this.rentAmount.set(room.monthlyRent);
+        this.setRentAmount(room.monthlyRent);
         this.selectRequiredTenant();
       },
       error: (error: HttpErrorResponse) => {
@@ -397,7 +426,7 @@ export class ContractCreate {
           this.roomId.set(s.roomId);
           this.holdId = e.holdId;
           this.requiredCustomer = e.customerId;
-          this.rentAmount.set(s.room?.monthlyRent ?? null);
+          this.setRentAmount(s.room?.monthlyRent ?? null);
           this.selectRequiredTenant();
         },
         error: () => {
@@ -415,6 +444,7 @@ export class ContractCreate {
   readonly endDate = signal("");
   readonly rentAmount = signal<number | null>(null);
   readonly depositRequired = signal<number | null>(null);
+  readonly usesMonthlyRentDeposit = signal(true);
 
   readonly saving = signal(false);
   readonly errorMessage = signal("");
@@ -422,14 +452,43 @@ export class ContractCreate {
   private readonly uuidPattern =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-  updateAmount(field: "rent" | "deposit", value: string): void {
-    const amount = value.trim() === "" ? null : Number(value);
+  setRentAmount(amount: number | null): void {
+    this.rentAmount.set(amount);
+    if (this.usesMonthlyRentDeposit()) this.useMonthlyRentDeposit();
+  }
 
-    if (field === "rent") {
-      this.rentAmount.set(amount);
+  setDepositRequired(amount: number | null): void {
+    this.usesMonthlyRentDeposit.set(false);
+    this.depositRequired.set(amount);
+  }
+
+  useMonthlyRentDeposit(): void {
+    const rent = this.rentAmount();
+    this.usesMonthlyRentDeposit.set(true);
+    this.depositRequired.set(rent !== null && Number.isSafeInteger(rent) && rent >= 0 ? rent : null);
+  }
+
+  private isUncertainWrite(error: HttpErrorResponse): boolean {
+    return error.status === 0 || error.status === 408 || error.status === 409 ||
+      error.status >= 500 || (error.status >= 200 && error.status < 300);
+  }
+
+  private findDraft(contracts: RentalContract[], request: CreateRentalContractRequest): boolean {
+    const candidates = request.holdId
+      ? contracts.filter((contract) => contract.holdId === request.holdId)
+      : contracts.filter((contract) => !contract.holdId && contract.status === "DRAFT" &&
+          contract.roomId === request.roomId && contract.tenantProfileId === request.tenantProfileId);
+    if (!candidates.length) return false;
+
+    const [existing] = candidates;
+    if (candidates.length === 1 && existing.status === "DRAFT" &&
+        existing.roomId === request.roomId && existing.tenantProfileId === request.tenantProfileId &&
+        this.uuidPattern.test(existing.id)) {
+      void this.router.navigate(["/owner/contracts", existing.id]);
     } else {
-      this.depositRequired.set(amount);
+      this.errorMessage.set("Đã có hợp đồng liên quan. Hãy kiểm tra danh sách hợp đồng trước khi tiếp tục.");
     }
+    return true;
   }
 
   createContract(): void {
@@ -499,69 +558,83 @@ export class ContractCreate {
     const version = this.roomVersion;
     const session = this.session();
     const current = () => version === this.roomVersion && session === this.session();
-    const submit = link
-      ? this.linkedEligibility(link).pipe(switchMap((result) => {
-          if (!current()) return EMPTY;
-          if (!result.hold || result.hold.customerId !== this.requiredCustomer) {
-            this.resetRoom();
-            this.selectionError.set(result.error ?? "Thông tin lượt giữ đã thay đổi. Hãy tải lại.");
-            return EMPTY;
-          }
-          return this.rentalService.getContracts().pipe(switchMap((contracts) => {
-            if (!current()) return EMPTY;
-            if (contracts.some((contract) => contract.holdId === link.holdId)) {
-              this.selectionError.set("Lượt giữ này đã có hợp đồng. Hãy mở hợp đồng từ danh sách.");
+    const validSelection = () => current() && roomId === this.roomId() &&
+      tenantId === this.tenantProfileId() && this.isSelectableTenant(tenantId);
+    const eligibility = link
+      ? this.linkedEligibility(link).pipe(map((result) => !!result.hold &&
+          result.hold.customerId === this.requiredCustomer))
+      : this.data.roomEligibility(roomId).pipe(map((result) => result?.eligible === true &&
+          result.roomId === roomId && result.roomStatus === "AVAILABLE" &&
+          result.requiresHoldId === false && !result.holdId));
+
+    // Both entry points reconcile with Rental before attempting a write, including every retry.
+    this.rentalService.getContracts().pipe(
+      switchMap((contracts) => {
+        if (!validSelection() || this.findDraft(contracts, payload)) return EMPTY;
+        return eligibility;
+      }),
+      switchMap((eligible) => {
+        if (!validSelection()) return EMPTY;
+        if (!eligible) {
+          this.resetRoom();
+          this.errorMessage.set("Phòng hoặc lượt giữ hiện không còn đủ điều kiện. Hãy tải lại.");
+          return EMPTY;
+        }
+        return this.rentalService.createContract(payload).pipe(
+          switchMap((contract) => {
+            if (!validSelection()) return EMPTY;
+            if (contract && this.uuidPattern.test(contract.id)) {
+              void this.router.navigate(["/owner/contracts", contract.id]);
               return EMPTY;
             }
-            return this.rentalService.createContract(payload);
-          }));
-        }))
-      : this.rentalService.createContract(payload);
+            return this.reconcileDraft(payload, validSelection);
+          }),
+          catchError((error: HttpErrorResponse) => {
+            if (!validSelection()) return EMPTY;
+            if (this.isUncertainWrite(error)) return this.reconcileDraft(payload, validSelection, error.status);
+            const messages: Record<number, string> = {
+              400: "Dữ liệu hợp đồng không hợp lệ. Vui lòng kiểm tra lại.",
+              401: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+              403: "Bạn không có quyền tạo hợp đồng hoặc truy cập phòng này.",
+              404: "Không tìm thấy hồ sơ người thuê hoặc tài nguyên liên quan.",
+              422: "Phòng, lượt giữ hoặc hồ sơ người thuê không đủ điều kiện tạo hợp đồng.",
+            };
+            this.errorMessage.set(messages[error.status] ?? "Không thể tạo hợp đồng.");
+            return EMPTY;
+          }),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        this.pendingDrafts.delete(draftKey);
+        if (current()) this.saving.set(false);
+      }),
+    ).subscribe({
+      error: (error: HttpErrorResponse) => {
+        if (!validSelection()) return;
+        this.errorMessage.set(error.status === 404
+          ? "Không tìm thấy phòng hoặc lượt giữ. Hãy tải lại."
+          : "Chưa kiểm tra được hợp đồng hoặc điều kiện phòng. Vui lòng thử lại.");
+      },
+    });
+  }
 
-    submit.pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => {
-          this.pendingDrafts.delete(draftKey);
-          if (current()) this.saving.set(false);
-        }),
-      )
-      .subscribe({
-        next: (contract) => {
-          if (!current()) return;
-          void this.router.navigate(["/owner/contracts", contract.id]);
-        },
-        error: (error: HttpErrorResponse) => {
-          if (!current()) return;
-          if (error.status === 400) {
-            this.errorMessage.set(
-              "Dữ liệu hợp đồng không hợp lệ. Vui lòng kiểm tra lại.",
-            );
-          } else if (error.status === 401) {
-            this.errorMessage.set(
-              "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
-            );
-          } else if (error.status === 403) {
-            this.errorMessage.set(
-              "Bạn không có quyền tạo hợp đồng hoặc truy cập phòng này.",
-            );
-          } else if (error.status === 404) {
-            this.errorMessage.set(
-              "Không tìm thấy hồ sơ người thuê hoặc tài nguyên liên quan.",
-            );
-          } else if (error.status === 409) {
-            this.errorMessage.set(link
-              ? "Trạng thái lượt giữ hoặc hợp đồng đã thay đổi. Hãy tải lại trước khi thử lại."
-              : "Phòng đã có hợp đồng ACTIVE trùng thời gian.");
-          } else if (error.status === 503) {
-            this.errorMessage.set(
-              "Dịch vụ xác minh thông tin phòng chưa sẵn sàng.",
-            );
-          } else if (error.status === 0) {
-            this.errorMessage.set("Không thể kết nối Backend.");
-          } else {
-            this.errorMessage.set("Không thể tạo hợp đồng. Vui lòng thử lại.");
-          }
-        },
-      });
+  private reconcileDraft(request: CreateRentalContractRequest, current: () => boolean, status?: number) {
+    return this.rentalService.getContracts().pipe(
+      map((contracts) => {
+        if (!current() || this.findDraft(contracts, request)) return;
+        this.errorMessage.set(status === 409
+          ? "Trạng thái phòng, lượt giữ hoặc hợp đồng đã thay đổi. Hãy kiểm tra trước khi thử lại."
+          : status === 503
+            ? "Dịch vụ xác minh phòng chưa sẵn sàng. Đã kiểm tra danh sách hợp đồng và chưa thấy bản nháp."
+            : "Chưa thấy hợp đồng vừa tạo. Danh sách sẽ được kiểm tra lại khi bạn thử lại.");
+      }),
+      catchError(() => {
+        if (current()) {
+          this.errorMessage.set("Chưa xác nhận được kết quả tạo hợp đồng. Hệ thống cần tải danh sách trước khi thử lại.");
+        }
+        return EMPTY;
+      }),
+    );
   }
 }

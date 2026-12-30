@@ -23,6 +23,20 @@ export interface CreateRentalContractRequest {
   depositRequired: number;
 }
 
+export interface AppliedDepositReceipt {
+  depositId: string;
+  receiptId: string | null;
+  receiptCode: string | null;
+  sourceType: "HOLD" | "TOPUP" | "UNKNOWN";
+  appliedAmount: number;
+  status: "APPLIED";
+}
+
+export interface AppliedDeposits {
+  summary: DepositSummary;
+  receipts: AppliedDepositReceipt[];
+}
+
 export interface DepositSummary {
   contractId: string;
   depositRequired: number;

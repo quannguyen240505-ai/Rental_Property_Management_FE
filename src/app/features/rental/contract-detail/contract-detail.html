@@ -2,23 +2,28 @@
   <header class="page-header">
     <div>
       <h1>Chi tiết hợp đồng thuê</h1>
-      <p>Thông tin chi tiết của hợp đồng thuê phòng</p>
     </div>
 
-    <a routerLink="/owner/contracts" class="back-btn"> Quay lại danh sách </a>
+    <a routerLink="/owner/contracts" class="rp-contract-btn secondary"> Quay lại danh sách </a>
   </header>
 
   @if (loading()) {
-  <div class="message">Đang tải thông tin hợp đồng...</div>
+  <div class="message" role="status">Đang tải thông tin hợp đồng…</div>
   } @else if (errorMessage()) {
-  <div class="message error">{{ errorMessage() }}</div>
+  <div class="message error" role="alert">{{ errorMessage() }}</div>
   } @else if (contract(); as item) {
 
-  <!-- 1. THÔNG TIN HỢP ĐỒNG -->
-  <div class="detail-card">
+  <nav class="workflow-nav" aria-label="Tiến trình hợp đồng">
+    <button type="button" (click)="contractInfo.scrollIntoView()"><span class="step-number">1</span>Tạo hợp đồng</button>
+    <button type="button" (click)="holdDeposit.scrollIntoView()"><span class="step-number">2</span>Áp dụng cọc giữ phòng</button>
+    <button type="button" (click)="topupDeposit.scrollIntoView()"><span class="step-number">3</span>Thu cọc bổ sung</button>
+    <button type="button" (click)="contractActivation.scrollIntoView()"><span class="step-number">4</span>Kích hoạt hợp đồng</button>
+  </nav>
+
+  <section class="detail-card workflow-card" id="contract-info" #contractInfo>
     <div class="card-header">
       <h2>Thông tin hợp đồng</h2>
-      <span class="status">{{ item.status }}</span>
+      <span class="status" [attr.data-status]="item.status">{{ statusLabel[item.status] }}</span>
     </div>
 
     <div class="detail-grid">
@@ -28,18 +33,13 @@
       </div>
 
       <div class="detail-item">
-        <label>Mã phòng</label>
+        <label>Phòng</label>
         <span>{{ roomName() || 'Đang tải tên phòng…' }}</span>
       </div>
 
       <div class="detail-item">
-        <label>Mã người thuê</label>
+        <label>Người thuê</label>
         <span>{{ tenantName() || 'Đang tải tên người thuê…' }}</span>
-      </div>
-
-      <div class="detail-item">
-        <label>Trạng thái hợp đồng</label>
-        <span>{{ item.status }}</span>
       </div>
 
       <div class="detail-item">
@@ -54,134 +54,171 @@
 
       <div class="detail-item">
         <label>Tiền thuê</label>
-        <span>{{ item.rentAmount | number }} VNĐ</span>
+        <span>{{ money(item.rentAmount) }} VNĐ</span>
       </div>
 
-      <div class="detail-item">
-        <label>Tiền cọc yêu cầu</label>
-        <span>{{ item.depositRequired | number }} VNĐ</span>
-      </div>
     </div>
-  </div>
+  </section>
 
-  <!-- 2. THÔNG TIN TIỀN CỌC -->
-  <div class="detail-card deposit-card">
+  <section class="detail-card deposit-card">
     <h2>Thông tin tiền cọc</h2>
 
     @if (depositLoading()) {
-    <p>Đang tải thông tin tiền cọc...</p>
+      <p role="status" class="rp-contract-notice">Đang tải số dư tiền cọc…</p>
     } @else if (depositError()) {
-    <p class="error">{{ depositError() }}</p>
-    } @else if (depositSummary(); as deposit) {
-    <div class="detail-grid">
+      <p class="rp-contract-notice error" role="alert">{{ depositError() }}</p>
+      <button type="button" class="rp-contract-btn secondary" [disabled]="applying() || topupBusy() || activating()"
+        (click)="loadDepositSummary(item.id)">Tải lại số dư</button>
+    } @else if (currentDeposit(); as deposit) {
+    <div class="detail-grid deposit-metrics">
       <div class="detail-item">
         <label>Tiền cọc yêu cầu</label>
-        <span>{{ deposit.depositRequired | number }} VNĐ</span>
+        <span>{{ money(deposit.depositRequired) }} VNĐ</span>
       </div>
 
+      <div class="detail-item">
+        <label>Tiền cọc đã xác minh</label>
+        @if (verifiedDepositAmount() !== null) {
+          <span>{{ money(verifiedDepositAmount()!) }} VNĐ</span>
+        } @else {
+          <span class="metric-hint">Chưa có đối chiếu chứng từ</span>
+        }
+      </div>
       <div class="detail-item">
         <label>Tiền cọc đã áp dụng</label>
-        <span>{{ deposit.depositApplied | number }} VNĐ</span>
+        <span>{{ money(deposit.depositApplied) }} VNĐ</span>
       </div>
 
-      <div class="detail-item">
+      <div class="detail-item remaining" [class.is-funded]="deposit.depositRemaining === 0">
         <label>Tiền cọc còn thiếu</label>
-        <span>{{ deposit.depositRemaining | number }} VNĐ</span>
+        <span>{{ money(deposit.depositRemaining) }} VNĐ</span>
       </div>
     </div>
+    <div class="deposit-progress">
+      <div class="progress-heading">
+        <label for="deposit-progress">Tiến độ áp dụng tiền cọc</label>
+        <strong>{{ depositProgress() }}%</strong>
+      </div>
+      <progress id="deposit-progress" max="100" [value]="depositProgress()">{{ depositProgress() }}%</progress>
+    </div>
     }
-  </div>
-
-  @if(item.status==='DRAFT'){
-  <section class="detail-card">
-    <h2>Bổ sung tiền cọc từ phiếu thu</h2>
-    <p>
-      Chọn phiếu đã được OWNER xác minh của đúng phòng và người thuê. Tổng cọc
-      chỉ thay đổi sau khi Backend chấp nhận.
-    </p>
-    @if(receiptLoading()){
-    <p>Đang tìm phiếu thu…</p>
-    }
-    <label
-      >Phiếu thu đã xác minh<select
-        [(ngModel)]="selectedReceipt"
-        [disabled]="applying() || receiptLoading()"
-      >
-        <option value="">Chọn phiếu thu</option>
-        @for(r of availableReceipts();track r.id){
-        <option [value]="r.id">
-          {{r.receiptCode}} — {{money(r.amount)}} đ
-        </option>
-        }
-      </select></label
-    >
-    <button
-      type="button"
-      class="activate-btn"
-      (click)="applyDeposit()"
-      [disabled]="!selectedReceipt || applying() || activating()"
-    >
-      {{applying()?'Đang áp dụng…':'Áp dụng tiền cọc'}}
-    </button>
-    <button
-      type="button"
-      (click)="loadReceipts()"
-      [disabled]="receiptLoading() || applying()"
-    >
-      Tải lại phiếu thu
-    </button>
-    <a routerLink="/payments/deposit-receipts">Thu và xác minh tiền cọc</a>
-    @if(!receiptLoading() && !availableReceipts().length){
-    <p>
-      Chưa có phiếu thu đã xác minh phù hợp. Thu cọc tại mục Phiếu thu tiền cọc
-      trước.
-    </p>
-    } @if(receiptError()){
-    <p role="alert" class="error">{{receiptError()}}</p>
-    } @if(receiptSuccess()){
-    <p role="status">{{receiptSuccess()}}</p>
+    @if (unclassifiedAppliedReceipts().length) {
+      <h3>Đã áp dụng · chưa đối chiếu loại phiếu</h3>
+      @for (receipt of unclassifiedAppliedReceipts(); track receipt.depositId) {
+        <div class="completed-receipt">
+          <div><strong>{{ receipt.receiptCode || receipt.receiptId || receipt.depositId }}</strong>
+            <span>{{ money(receipt.appliedAmount) }} VNĐ</span></div>
+          <span class="rp-contract-badge done">Đã áp dụng</span>
+        </div>
+      }
     }
   </section>
-  } @if (item.status === 'DRAFT') {
-  <app-contract-deposit-topup
-    [contractId]="item.id"
-    (depositApplied)="depositSummary.set($event)"
-  />
-  }
-  <!-- 3. THAO TÁC HỢP ĐỒNG -->
-  @if (item.status === "DRAFT") {
-  <div class="contract-actions">
-    <h2>Thao tác hợp đồng</h2>
 
-    <p>
-      Hợp đồng đang ở trạng thái bản nháp. Kiểm tra thông tin và tiền cọc trước
-      khi kích hoạt.
-    </p>
-
-    @if (depositSummary(); as deposit) { @if (deposit.depositRemaining > 0) {
-    <p class="deposit-warning">
-      Hợp đồng còn thiếu {{ deposit.depositRemaining | number }} VNĐ tiền cọc.
-      Cần hoàn tất tiền cọc trước khi kích hoạt.
-    </p>
-    } } @if (activateError()) {
-    <p class="activate-error">{{ activateError() }}</p>
+  <section class="detail-card workflow-card" id="hold-deposit" #holdDeposit>
+    <div class="workflow-heading">
+      <h2>Áp dụng cọc giữ phòng</h2>
+      @if (item.holdId) {
+        <a class="rp-contract-link" routerLink="/payments/deposit-receipts" [queryParams]="{ holdId: item.holdId }">
+          Xem phiếu thu giữ phòng
+        </a>
+      }
+    </div>
+    @if (!item.holdId) {
+      <p class="rp-contract-notice">Hợp đồng này được tạo trực tiếp, không có phiếu giữ phòng.</p>
+    } @else if (appliedHoldReceipts().length) {
+      @for (receipt of appliedHoldReceipts(); track receipt.depositId) {
+        <div class="completed-receipt">
+          <div><strong>{{ receipt.receiptCode || receipt.receiptId || receipt.depositId }}</strong>
+            <span>{{ money(receipt.appliedAmount) }} VNĐ</span></div>
+          <span class="rp-contract-badge done">Đã áp dụng</span>
+        </div>
+      }
+    } @else if (receiptLoading()) {
+      <p class="rp-contract-notice" role="status">Đang tải phiếu thu giữ phòng…</p>
+    } @else if (availableReceipts().length) {
+      @if (item.status === "DRAFT" && selectableReceipts().length) {
+        <div class="hold-controls">
+          <label class="rp-contract-field" for="hold-receipt">Phiếu thu đã xác minh
+            <select id="hold-receipt" [(ngModel)]="selectedReceipt"
+              [disabled]="applying() || activating() || topupBusy() || depositLoading()">
+              <option value="">Chọn phiếu thu</option>
+              @for (receipt of selectableReceipts(); track receipt.id) {
+                <option [value]="receipt.id">{{ receipt.receiptCode || receipt.receiptReference }} · {{ money(receipt.amount) }} VNĐ</option>
+              }
+            </select>
+          </label>
+          <button type="button" class="rp-contract-btn" (click)="applyDeposit()"
+            [disabled]="!selectedReceipt || applying() || activating() || topupBusy() || depositLoading()">
+            {{ applying() ? "Đang áp dụng…" : "Áp dụng tiền cọc" }}
+          </button>
+        </div>
+      } @else {
+        @for (receipt of availableReceipts(); track receipt.id) {
+          <div class="completed-receipt">
+            <div><strong>{{ receipt.receiptCode || receipt.receiptReference || receipt.id }}</strong>
+              <span>{{ money(receipt.amount) }} VNĐ</span></div>
+            <span class="rp-contract-badge">Đã xác minh</span>
+          </div>
+        }
+        @if (item.status === "DRAFT" && currentDeposit()?.depositRemaining === 0) {
+          <p class="workflow-note">Hợp đồng đã đủ cọc.</p>
+        } @else if (item.status === "DRAFT" && currentDeposit()) {
+          <p class="workflow-note">Không có phiếu phù hợp với số tiền cọc còn thiếu.</p>
+        }
+      }
+    } @else if (!receiptError()) {
+      <p class="rp-contract-notice">Chưa có phiếu thu đã xác minh cho lượt giữ này.</p>
     }
+    @if (receiptError()) {
+      <p class="rp-contract-notice error" role="alert">{{ receiptError() }}</p>
+    }
+    @if (receiptSuccess()) {
+      <p class="rp-contract-notice success" role="status">{{ receiptSuccess() }}</p>
+    }
+    @if (item.holdId && !appliedHoldReceipts().length && (item.status === "DRAFT" || receiptError())) {
+      <button type="button" class="rp-contract-btn secondary" (click)="loadReceipts()"
+        [disabled]="receiptLoading() || applying() || topupBusy() || activating()">Tải lại phiếu thu</button>
+    }
+  </section>
 
-    <button
-      type="button"
-      class="activate-btn"
-      [disabled]="
-            activating() || applying() ||
-            depositLoading() ||
-            !depositSummary() ||
-            depositSummary()!.depositRemaining > 0
-          "
-      (click)="activateContract()"
-    >
-      {{ activating() ? "Đang kích hoạt..." : "Kích hoạt hợp đồng" }}
-    </button>
-  </div>
-  }
+  <section class="detail-card workflow-card" id="topup-deposit" #topupDeposit>
+    <h2>Thu cọc bổ sung</h2>
+    @if (item.status === "DRAFT" || item.status === "ACTIVE" || hasAppliedTopups()) {
+      <app-contract-deposit-topup
+        [contractId]="item.id"
+        [appliedReceipts]="appliedReceipts()"
+        [editable]="item.status === 'DRAFT'"
+        [locked]="applying() || activating() || depositLoading() || !currentDeposit()"
+        [remaining]="currentDeposit()?.depositRemaining ?? null"
+        (depositApplied)="onTopupApplied($event)"
+        (depositRefreshRequested)="loadDepositSummary(item.id)"
+      />
+    } @else {
+      <p class="rp-contract-notice">Thao tác thu cọc bổ sung đã đóng.</p>
+    }
+  </section>
+
+  <section class="detail-card workflow-card" id="contract-activation" #contractActivation>
+    <h2>Kích hoạt hợp đồng</h2>
+    @if (item.status === "DRAFT") {
+      @if (activationBlock(); as reason) {
+        <p class="rp-contract-notice warning" id="activation-condition">{{ reason }}</p>
+      } @else {
+        <p class="rp-contract-notice success" id="activation-condition">Đã áp dụng đủ cọc. Rental sẽ kiểm tra hợp đồng, phòng và lượt giữ trước khi kích hoạt.</p>
+      }
+      @if (activateError()) {
+        <p class="rp-contract-notice error" role="alert">{{ activateError() }}</p>
+      }
+      <button type="button" class="rp-contract-btn" aria-describedby="activation-condition"
+        [disabled]="activating() || !!activationBlock()" (click)="activateContract()">
+        {{ activating() ? "Đang kích hoạt…" : "Kích hoạt hợp đồng" }}
+      </button>
+    } @else if (item.status === "ACTIVE") {
+      <p class="rp-contract-notice success" role="status">Hợp đồng đang hiệu lực.</p>
+    } @else {
+      <p class="rp-contract-notice">Hợp đồng hiện {{ statusLabel[item.status].toLowerCase() }}.</p>
+    }
+  </section>
 
   <!-- CHECKOUT / TRẢ PHÒNG -->
   @if (item.status === "ACTIVE" && !settlement() && !settlementLoading() && !settlementError()) {
@@ -189,7 +226,7 @@
     <h2>Bàn giao phòng</h2>
 
     <div class="checkout-form">
-      <div class="form-field">
+      <div class="rp-contract-field">
         <label for="checkout-date">Ngày trả phòng</label>
         <input
           id="checkout-date"
@@ -200,7 +237,7 @@
         />
       </div>
 
-      <div class="form-field">
+      <div class="rp-contract-field">
         <label for="checkout-day-usage">Có sử dụng phòng trong ngày trả?</label>
         <select id="checkout-day-usage"
           (change)="usedRoomOnCheckoutDate.set($any($event.target).value === 'yes')">
@@ -210,7 +247,7 @@
         </select>
       </div>
 
-      <div class="form-field full-width">
+      <div class="rp-contract-field full-width">
         <label for="checkout-notes">Ghi chú</label>
         <textarea
           id="checkout-notes"
@@ -223,12 +260,12 @@
     </div>
 
     @if (checkoutError()) {
-    <p class="activate-error">{{ checkoutError() }}</p>
+    <p class="rp-contract-notice error" role="alert">{{ checkoutError() }}</p>
     }
 
     <button
       type="button"
-      class="activate-btn"
+      class="rp-contract-btn"
       [disabled]="
         checkingOut() ||
         !checkoutDate() ||

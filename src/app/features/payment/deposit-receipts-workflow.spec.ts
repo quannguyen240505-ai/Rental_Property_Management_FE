@@ -157,6 +157,32 @@ describe("Deposit receipt linked workflow", () => {
     return http.expectOne({ url: `/api/room-holds/${id}/approve`, method: "POST" });
   }
 
+  function confirmContractEligibility() {
+    http.expectOne("/api/rooms/" + room + "/contract-eligibility").flush({
+      roomId: room, propertyId: property, customerId: customer, holdId: id,
+      eligible: true, requiresHoldId: true, holdStatus: "APPROVED", roomStatus: "RESERVED",
+    });
+  }
+
+  it("refreshes a cash confirmation through reads and updates the selected receipt badge", () => {
+    mount();
+    loaded(active, [receipt]);
+    expect(component.displayedReceiptStatus()).toBe("REPORTED");
+    component.refreshProgress();
+    loaded(active, [{ ...receipt, status: "CUSTOMER_CONFIRMED" }]);
+    expect(component.displayedReceiptStatus()).toBe("CUSTOMER_CONFIRMED");
+    expect(component.progress()[2].state).toBe("done");
+    noWrites();
+  });
+
+  it("does not tell the customer to confirm a closed hold", () => {
+    mount();
+    loaded({ ...active, holdStatus: "EXPIRED", eligible: false, reason: "HOLD_EXPIRED" }, [receipt], null);
+    expect(component.progress()[2].state).toBe("unavailable");
+    expect(component.currentProgressIndex()).toBe(-1);
+    noWrites();
+  });
+
   function noWrites() {
     http.expectNone((req) => req.method !== "GET");
   }
@@ -297,6 +323,7 @@ describe("Deposit receipt linked workflow", () => {
       verificationReference: reference,
     });
     expect(component.progress()[4].state).toBe("done");
+    confirmContractEligibility();
     http.expectOne("/api/contracts").flush([]);
     expect(component.canOpenContract()).toBe(true);
     fixture.detectChanges();
@@ -367,8 +394,20 @@ describe("Deposit receipt linked workflow", () => {
     http.expectOne(eligibilityUrl()).flush({
       ...active, eligible: false, holdStatus: "APPROVED", roomStatus: "RESERVED",
     });
+    confirmContractEligibility();
     http.expectOne("/api/contracts").flush([]);
     expect(component.activeHold()?.status).toBe("APPROVED");
+    expect(component.canOpenContract()).toBe(true);
+    noWrites();
+  });
+
+  it("opens the create link after the approval deadline when Property accepts the hold", () => {
+    mount();
+    loaded({ ...active, expiresAt: "2020-01-01T00:00:00+07:00", eligible: false,
+      holdStatus: "APPROVED", roomStatus: "RESERVED" }, [verifiedReceipt]);
+    http.expectOne(auditUrl).flush([confirmation]);
+    confirmContractEligibility();
+    http.expectOne("/api/contracts").flush([]);
     expect(component.canOpenContract()).toBe(true);
     noWrites();
   });
@@ -377,7 +416,8 @@ describe("Deposit receipt linked workflow", () => {
     mount();
     loaded({ ...active, eligible: false, holdStatus: "APPROVED", roomStatus: "RESERVED" }, [verifiedReceipt]);
     http.expectOne(auditUrl).flush([confirmation]);
-    http.expectOne("/api/contracts").flush([{ id: second, holdId: id, status: "DRAFT" }]);
+    confirmContractEligibility();
+    http.expectOne("/api/contracts").flush([{ id: second, holdId: id, roomId: room, status: "DRAFT" }]);
     fixture.detectChanges();
     expect(component.canOpenContract()).toBe(false);
     expect(fixture.nativeElement.querySelector(`a[href="/owner/contracts/${second}"]`)).toBeTruthy();
@@ -414,11 +454,68 @@ describe("Deposit receipt linked workflow", () => {
     expect(component.error()).toContain("chưa chấp nhận duyệt");
     loaded({ ...active, eligible: false, holdStatus: "APPROVED", roomStatus: "RESERVED" }, [verifiedReceipt]);
     http.expectOne(auditUrl).flush([confirmation]);
+    confirmContractEligibility();
     http.expectOne("/api/contracts").flush([]);
     expect(component.canOpenContract()).toBe(true);
     component.approveHold();
     noWrites();
   });
+
+  it.each(["create", "existing", "ineligible", "ambiguous", "lookup failed"] as const)(
+    "reconciles contract actions for an already approved historical hold: %s",
+    (scenario) => {
+      params.next(convertToParamMap({}));
+      mount();
+      http.expectOne("/api/properties").flush([]);
+      component.selectRoom({ propertyId: property, roomId: room, room: null });
+      http.expectOne((req) => req.url === "/api/room-holds" && req.params.get("propertyId") === property)
+        .flush([{ id, propertyId: property, roomId: room, customerId: customer,
+          status: "APPROVED", expiresAt: "2020-12-29T09:30:00+07:00" }]);
+      http.expectNone(eligibilityUrl());
+
+      component.selectHold(id, true);
+      lookup().flush([{ ...verifiedReceipt, amount: 5000 }]);
+      http.expectOne(auditUrl).flush([confirmation]);
+      expect(component.progress().every((step) => step.state === "done")).toBe(true);
+
+      const propertyCheck = http.expectOne("/api/rooms/" + room + "/contract-eligibility");
+      const contracts = http.expectOne("/api/contracts");
+      component.check();
+      http.expectOne(rentalUrl).flush({ ...rental, amount: 5000, status: "OWNER_VERIFIED",
+        verified: true, eligible: true, reason: null });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('a[href^="/owner/contracts/new"]')).toBeNull();
+
+      propertyCheck.flush({
+        roomId: room, propertyId: property, customerId: customer, holdId: id,
+        eligible: scenario !== "ineligible", requiresHoldId: true,
+        holdStatus: "APPROVED", roomStatus: "RESERVED",
+      });
+      const existing = { id: second, holdId: id, roomId: room, status: "DRAFT" };
+      if (scenario === "lookup failed") {
+        contracts.flush({}, { status: 503, statusText: "Unavailable" });
+      } else {
+        contracts.flush(scenario === "existing" ? [existing] :
+          scenario === "ambiguous" ? [existing, { ...existing, id: receiptId }] : []);
+      }
+      fixture.detectChanges();
+
+      const create = fixture.nativeElement.querySelector('a[href^="/owner/contracts/new"]');
+      const open = fixture.nativeElement.querySelector('a[href="/owner/contracts/' + second + '"]');
+      expect(!!create).toBe(scenario === "create");
+      expect(!!open).toBe(scenario === "existing");
+      if (create) {
+        const target = new URL(create.href, "http://localhost");
+        expect(target.searchParams.get("roomId")).toBe(room);
+        expect(target.searchParams.get("holdId")).toBe(id);
+      }
+      if (scenario === "ineligible" || scenario === "ambiguous" || scenario === "lookup failed") {
+        expect(component.contractLinkError()).not.toBe("");
+      }
+      http.expectNone(eligibilityUrl());
+      noWrites();
+    },
+  );
 
   it("refreshes an already approved hold from unlinked receipt search after a conflict", () => {
     params.next(convertToParamMap({}));
@@ -438,6 +535,7 @@ describe("Deposit receipt linked workflow", () => {
     http.expectOne(eligibilityUrl()).flush({
       ...active, eligible: false, holdStatus: "APPROVED", roomStatus: "RESERVED",
     });
+    confirmContractEligibility();
     http.expectOne("/api/contracts").flush([]);
     expect(component.canOpenContract()).toBe(true);
     expect(component.canApproveHold()).toBe(false);
