@@ -31,8 +31,7 @@
 .rp-contract-btn:not(:disabled):hover { background: var(--rp-emerald-900); color: #fff; }
 .rp-contract-btn.secondary:not(:disabled):hover { background: var(--rp-mint-100); color: var(--rp-emerald-950); }
 .rp-contract-btn:disabled { opacity: .55; cursor: not-allowed; }
-.rp-contract-link { color: var(--rp-emerald-900); text-underline-offset: 3px; font-weight: 650; }
-.rp-contract-link:focus-visible, .rp-contract-btn:focus-visible,
+.rp-contract-btn:focus-visible,
 .rp-contract-field :is(input, select, textarea):focus-visible { outline: 2px solid var(--rp-focus-ring); outline-offset: 2px; }
 .rp-contract-notice {
   margin: 9px 0;
