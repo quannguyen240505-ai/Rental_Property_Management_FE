@@ -1,0 +1,51 @@
+<form class="promotion-form" (ngSubmit)="submit()" novalidate>
+  <div class="transition"><span>Khách hàng</span><span aria-hidden="true">→</span><strong>Người thuê</strong></div>
+  <p class="hint">Chọn hợp đồng bằng mã UUID từ trang chi tiết hợp đồng. Kiểm tra tại đây chỉ là bước đối chiếu; Auth và Rental sẽ xác minh lại trước khi cấp quyền.</p>
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  @if (pending()) {
+    <p class="hint" role="status">Đang giữ mã yêu cầu trước đó. Đối chiếu trạng thái tài khoản và lịch sử trước khi xử lý xung đột. Không tạo yêu cầu khác khi kết quả chưa rõ.</p>
+  }
+  @if (pending(); as intent) {
+    <small>Mã yêu cầu: {{ intent.key }}</small>
+    <button type="button" (click)="reconcile()" [disabled]="busy()">Đối chiếu trạng thái và lịch sử</button>
+  }
+  @if (recoveryMessage()) {
+    <p class="hint" role="status">{{ recoveryMessage() }}</p>
+  }
+  @if (observedAccount(); as current) {
+    <div class="verified">
+      <strong>Trạng thái quan sát: {{ current.role }} / {{ current.status }}</strong>
+      @for (item of observedHistory().slice(0, 5); track item.id) {
+        <small>{{ item.previousRole }} → {{ item.newRole }} · {{ item.changedAt | date:'dd/MM/yyyy HH:mm' }} · {{ item.contractReference || 'Không có hợp đồng' }}</small>
+      } @empty {
+        <small>Không có lịch sử phân quyền được trả về.</small>
+      }
+    </div>
+  }
+  <label for="promotion-contract">Mã hợp đồng (UUID)</label>
+  <div class="lookup">
+    <input id="promotion-contract" name="contractId" [ngModel]="contractId"
+      (ngModelChange)="changeContract($event)" [disabled]="busy() || !!pending()"
+      maxlength="36" autocomplete="off" placeholder="Nhập mã hợp đồng" />
+    <button type="button" (click)="verifyContract()" [disabled]="busy() || !!pending()">Kiểm tra</button>
+  </div>
+  @if (checkedContract(); as contract) {
+    <div class="verified" role="status">
+      <strong>Hợp đồng ACTIVE, hồ sơ người thuê khớp</strong>
+      <span>Thời hạn: {{ contract.startDate | date:'dd/MM/yyyy' }} – {{ contract.endDate | date:'dd/MM/yyyy' }}</span>
+      <small>Chưa phải xác nhận cấp quyền từ Rental Verifier.</small>
+    </div>
+  }
+  <label for="promotion-reason">Lý do cấp vai trò</label>
+  <textarea id="promotion-reason" name="reason" rows="3" maxlength="500"
+    [(ngModel)]="reason" [disabled]="busy() || !!pending()" placeholder="Nhập lý do cấp quyền"></textarea>
+  <p class="hint">Nếu thành công, phiên đăng nhập cũ của khách hàng bị thu hồi. Người dùng cần đăng nhập lại. Không có thao tác tự động thu hồi TENANT ở giai đoạn này.</p>
+  <div class="actions">
+    <button type="button" [disabled]="busy()" (click)="cancelled.emit()">Đóng</button>
+    <button class="primary" type="submit" [disabled]="busy() || retryBlocked() || (!checkedContract() && !pending())">
+      {{ busy() ? "Đang xử lý..." : pending() ? "Thử lại yêu cầu" : "Xác nhận cấp TENANT" }}
+    </button>
+  </div>
+</form>

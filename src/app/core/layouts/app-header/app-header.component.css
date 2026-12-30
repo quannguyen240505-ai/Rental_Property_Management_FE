@@ -1,0 +1,397 @@
+/* Rental Property · Forest Emerald theme — CSS only */
+:host {
+  display: block;
+}
+
+.rp-header {
+  display: block;
+  position: relative;
+  z-index: 40;
+  width: 100%;
+  padding: 0;
+  background: linear-gradient(
+    110deg,
+    var(--rp-emerald-950),
+    var(--rp-emerald-900) 62%,
+    var(--rp-emerald-800)
+  );
+  box-shadow: 0 5px 22px rgba(7, 28, 58, 0.1);
+  color: #fff;
+  font-family: var(--rp-font);
+}
+.rp-header__inner {
+  --header-gutter: clamp(16px, 3.4vw, 50px);
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 1720px;
+  min-height: var(--rp-header-height);
+  margin: 0 auto;
+  padding-inline: var(--header-gutter);
+}
+.rp-header a {
+  color: inherit;
+  text-decoration: none;
+}
+.rp-header__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.rp-header__mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  color: #b9f2d9;
+}
+.rp-header__mark svg {
+  width: 32px;
+  height: 32px;
+}
+.rp-header__brand-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rp-header__brand-text strong {
+  font-size: 18px;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.rp-header__brand-text small {
+  font-size: 9px;
+  color: #b5e7d2;
+  font-weight: 650;
+  letter-spacing: 0.9px;
+  white-space: nowrap;
+}
+.rp-header__nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rp-header__nav--compact {
+  justify-content: flex-end;
+}
+.rp-header__links,
+.rp-header__controls {
+  display: flex;
+  align-items: center;
+}
+.rp-header__links {
+  flex: none;
+  gap: 6px;
+  width: max-content;
+}
+.rp-header__nav--compact .rp-header__links {
+  /* Keep the inline links measurable when the menu is in use. */
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-end: 100%;
+  visibility: hidden;
+}
+.rp-header__controls {
+  gap: 12px;
+}
+.rp-header__desktop-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: #dcfff7 !important;
+}
+.rp-header__group-trigger {
+  cursor: pointer;
+}
+.rp-header__desktop-link:hover,
+.rp-header__desktop-link[aria-expanded="true"],
+.rp-header__desktop-link.is-current {
+  background: #ffffff18;
+  color: #fff !important;
+}
+.rp-header__bell {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+.rp-header__bell:hover,
+.rp-header__bell.is-current {
+  background: #ffffff16;
+}
+.rp-header__bell svg {
+  display: block;
+  width: 23px;
+  height: 23px;
+}
+.rp-header__badge {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 0;
+  top: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 2px solid var(--rp-emerald-900);
+  border-radius: 999px;
+  background: var(--rp-danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.rp-header__divider {
+  height: 25px;
+  width: 1px;
+  background: #c6fff242;
+  flex: none;
+}
+.rp-header__account,
+.rp-header__group {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.rp-header__account-trigger,
+.rp-header__nav-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 9px 5px 5px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+.rp-header__account-trigger:hover,
+.rp-header__account-trigger.is-current,
+.rp-header__account-trigger[aria-expanded="true"],
+.rp-header__nav-trigger:hover,
+.rp-header__nav-trigger[aria-expanded="true"] {
+  background: #ffffff16;
+}
+.rp-header__nav-trigger {
+  min-width: 44px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.rp-header__nav-trigger svg {
+  width: 22px;
+  height: 22px;
+}
+.rp-header__avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #e3f6ed;
+  color: #1c7d66;
+}
+.rp-header__avatar svg {
+  width: 22px;
+  height: 22px;
+}
+.rp-header__account-label {
+  font-size: 13px;
+  font-weight: 680;
+  white-space: nowrap;
+}
+.rp-header__chevron {
+  width: 16px;
+  height: 16px;
+}
+.rp-header__menu {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 11px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 215px;
+  padding: 7px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-md);
+  background: #fff;
+  color: var(--rp-text);
+  box-shadow: var(--rp-shadow-card);
+}
+.rp-header__account > .rp-header__menu,
+.rp-header__group > .rp-header__menu {
+  top: 100%;
+}
+.rp-header__group .rp-header__group-menu {
+  left: 0;
+  right: auto;
+}
+.rp-header__nav .rp-header__navigation-menu {
+  width: 238px;
+  max-height: min(28rem, calc(100dvh - var(--rp-header-height) - 16px));
+}
+.rp-header__menu-heading {
+  margin: 0;
+  padding: 8px 12px 2px;
+  color: var(--rp-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rp-header__menu a,
+.rp-header__menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rp-text);
+  font-family: var(--rp-font);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-header__menu a:hover,
+.rp-header__menu a.is-current,
+.rp-header__menu button:hover {
+  background: var(--rp-mint-100);
+  color: #178c71;
+}
+.rp-header__menu .rp-header__logout {
+  color: #b33345;
+}
+.rp-header__menu-rule {
+  height: 1px;
+  background: var(--rp-border);
+  margin: 4px 3px;
+}
+.rp-header a:focus-visible,
+.rp-header button:focus-visible {
+  outline: 3px solid var(--rp-focus-ring);
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .rp-header__nav-trigger span {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .rp-header__inner {
+    --header-gutter: 12px;
+    gap: 8px;
+  }
+  .rp-header__brand-text strong {
+    font-size: 16px;
+  }
+  .rp-header__brand-text small {
+    font-size: 7px;
+    letter-spacing: 0.4px;
+  }
+  .rp-header__mark {
+    width: 29px;
+    flex-basis: 29px;
+  }
+  .rp-header__mark svg {
+    width: 27px;
+    height: 27px;
+  }
+  .rp-header__nav {
+    position: static;
+  }
+  .rp-header__nav .rp-header__navigation-menu {
+    top: calc(100% - 3px);
+    right: var(--header-gutter);
+  }
+  .rp-header__controls {
+    gap: 5px;
+  }
+  .rp-header__account-label,
+  .rp-header__divider {
+    display: none;
+  }
+  .rp-header__account-trigger {
+    padding: 5px;
+  }
+  .rp-header__account-trigger .rp-header__chevron {
+    width: 12px;
+  }
+}
+@media (max-width: 390px) {
+  .rp-header__brand-text small {
+    display: none;
+  }
+  .rp-header__brand-text strong {
+    font-size: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .rp-header__account-trigger .rp-header__chevron {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* Notification popover — preserve the existing Forest Emerald header. */
+.rp-header__notification { position:relative; flex:none; }
+button.rp-header__bell { color:inherit; border:0; background:transparent; cursor:pointer; }
+button.rp-header__bell:hover, button.rp-header__bell.is-current { background:#ffffff16; }
+.rp-notice-popover { position:absolute; right:0; top:calc(100% + 12px); width:380px; max-width:calc(100vw - 24px); background:#fff; color:#163e33; border:1px solid #d7e9e0; border-radius:16px; box-shadow:0 18px 45px #113e3526; overflow:hidden; z-index:60; }
+.rp-notice-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px; border-bottom:1px solid #e1eee7; }
+.rp-notice-head strong { display:block; font-size:17px; }
+.rp-notice-head small { color:#52746a; font-size:12px; }
+.rp-notice-refresh { border:0; background:transparent; color:#087259; font:inherit; font-size:12px; cursor:pointer; }
+.rp-notice-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.rp-notice-read-all { background:#e9f6ee; border-radius:7px; padding:7px 9px; font-weight:700; }
+.rp-notice-read-all:hover:not(:disabled) { background:#d6eee0; }
+.rp-notice-actions .rp-notice-refresh { min-height:34px; }
+
+.rp-notice-list { max-height:min(440px, 55vh); overflow:auto; }
+.rp-notice-item { display:flex; align-items:flex-start; gap:10px; width:100%; padding:13px 16px; text-align:left; font:inherit; color:inherit; border:0; border-bottom:1px solid #e9f1ed; background:#fff; cursor:pointer; }
+.rp-notice-item.is-unread { background:#eef9f3; }
+.rp-notice-item:hover { background:#e6f2ec; }
+.rp-notice-dot { width:8px; height:8px; margin-top:6px; flex:none; border-radius:50%; }
+.rp-notice-item.is-unread .rp-notice-dot { background:#12825c; }
+.rp-notice-text { display:grid; gap:4px; min-width:0; flex:1; overflow-wrap:anywhere; }
+.rp-notice-text strong { font-size:13px; font-weight:700; }
+.rp-notice-text > span { font-size:12px; line-height:1.5; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.rp-notice-text small { font-size:11px; color:#52746a; }
+.rp-notice-hint, .rp-notice-error { padding:12px 16px; margin:0; font-size:12px; }
+.rp-notice-error { color:#a13535; }
+.rp-header .rp-notice-all { display:block; padding:13px; text-align:center; color:#087259; font-size:13px; font-weight:700; }
+.rp-notice-popover button:focus-visible, .rp-notice-all:focus-visible { outline:2px solid #12825c; outline-offset:-3px; }
+.rp-notice-popover button:disabled { opacity:.65; cursor:default; }
+@media(max-width:700px){.rp-header__notification{position:static}.rp-notice-popover{left:12px;right:12px;top:calc(100% + 6px);width:auto;max-width:none}}

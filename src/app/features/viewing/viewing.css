@@ -1,0 +1,22 @@
+:host { display:block; color:var(--rp-text,#15352e); }
+.page { max-width:1080px; margin:auto; padding:8px 0 36px; }
+.back { color:#087e68; font-weight:700; text-decoration:none; }
+.heading { margin:18px 0 24px; padding:28px; border-radius:16px; color:white; background:linear-gradient(120deg,#06483e,#0a7966); }
+.heading span,.eyebrow { font-size:12px; font-weight:750; letter-spacing:1.1px; }
+.heading span { color:#b9f8e4; }
+h1 { margin:8px 0; font-size:clamp(26px,4vw,36px); } h2 { font-size:20px; margin:0 0 12px; }
+.heading p { margin:0; color:#e1f5ed; line-height:1.6; }
+.panel { background:#fff; border:1px solid #dbeae4; border-radius:14px; padding:22px; box-shadow:0 6px 20px #123a2709; overflow-wrap:anywhere; }
+.layout { display:grid; grid-template-columns: .8fr 1.2fr; gap:18px; align-items:start; }
+.eyebrow { color:#087e68; display:block; margin-bottom:10px; }
+.rent { color:#087e68; font-size:23px; }.note { color:#59736a; font-size:13px; line-height:1.6; }
+label { display:block; font-size:14px; font-weight:700; margin:20px 0 7px; }
+input { box-sizing:border-box; display:block; width:100%; min-height:46px; padding:10px; border:1px solid #b9d9cc; border-radius:8px; font:inherit; color:#15352e; background:#f4f9f7; }
+.primary,.secondary,.danger { display:inline-flex; align-items:center; justify-content:center; min-height:42px; padding:10px 16px; border-radius:8px; border:1px solid transparent; font:inherit; font-weight:700; text-decoration:none; cursor:pointer; box-sizing:border-box; }
+.primary { color:white; background:#087e68; }.secondary { color:#087e68; border-color:#b9d9cc; background:white; }.danger { color:white; background:#aa3141; }
+button:disabled { opacity:.55; cursor:not-allowed; }.actions,.toolbar { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:20px; }.toolbar { justify-content:space-between; margin:0 0 16px; }
+.error { color:#a12b3a; background:#fff1f2; border-radius:8px; padding:12px; }.success { color:#075b4c; background:#e6f7ee; }
+.history { display:grid; gap:16px; }.history-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }.history-card p { margin:8px 0; }
+.status { display:inline-block; padding:6px 10px; border-radius:999px; background:#fef3c7; color:#92400e; font-size:12px; font-weight:700; white-space:nowrap; }
+.status[data-status="CONFIRMED"],.status[data-status="COMPLETED"] { background:#dcfce7; color:#166534; }.status[data-status="CANCELLED"],.status[data-status="NO_SHOW"] { background:#f1f5f9; color:#475569; }.empty { text-align:center; }
+@media(max-width:680px){.layout{grid-template-columns:1fr}.panel,.heading{padding:18px}.history-head{flex-wrap:wrap}.actions{justify-content:flex-start}}

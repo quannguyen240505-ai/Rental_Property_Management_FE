@@ -16,9 +16,11 @@
             "index": "src/index.html",
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
-            "assets": [],
+            "assets": [
+              { "glob": "**/*", "input": "src/assets/room-demo", "output": "assets/room-demo/" }
+            ],
             "styles": [
-              "src/styles.css"
+              "./src/styles.css"
             ],
             "polyfills": [
               "zone.js"
@@ -48,6 +50,14 @@
             }
           },
           "defaultConfiguration": "development"
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "tsConfig": "tsconfig.spec.json",
+            "runner": "vitest",
+            "buildTarget": "rental:build"
+          }
         }
       }
     }

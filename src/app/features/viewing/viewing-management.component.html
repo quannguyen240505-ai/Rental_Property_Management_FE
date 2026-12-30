@@ -1,0 +1,458 @@
+<div class="workspace">
+  <header class="page-header">
+    <div>
+      <h1 #title id="viewing-heading" tabindex="-1">Quản lý lịch xem phòng</h1>
+      <p>
+        {{
+          role() === 'OWNER'
+            ? 'Theo dõi lịch hẹn và giữ phòng tại các khu trọ.'
+            : 'Theo dõi lịch hẹn và giữ phòng tại các khu trọ được phân công.'
+        }}
+      </p>
+    </div>
+    <button
+      class="button refresh-button"
+      type="button"
+      (click)="load()"
+      [disabled]="actionsPending()"
+      [attr.aria-label]="loading() && loaded() ? 'Đang tải lịch xem' : 'Tải lại'"
+      title="Tải lại lịch xem"
+    >
+      <svg class="icon" aria-hidden="true"><use href="#viewing-refresh" /></svg>
+      <span>{{ loading() && loaded() ? 'Đang tải…' : 'Tải lại' }}</span>
+    </button>
+  </header>
+
+  <section class="metrics" aria-label="Thống kê lịch xem">
+    @for (metric of metrics; track metric) {
+      <div class="metric" [attr.data-status]="metric">
+        <span class="metric-icon">
+          <svg class="icon" aria-hidden="true">
+            <use
+              [attr.href]="
+                metric === 'ALL'
+                  ? '#viewing-calendar'
+                  : metric === 'REQUESTED'
+                    ? '#viewing-clock'
+                    : metric === 'CONFIRMED'
+                      ? '#viewing-confirmed'
+                      : '#viewing-check'
+              "
+            />
+          </svg>
+        </span>
+        <div>
+          <span class="metric-label">{{ metric === 'ALL' ? 'Tổng lịch xem' : labels[metric] }}</span>
+          <strong>{{ loaded() ? count(metric) : '—' }}</strong>
+        </div>
+      </div>
+    }
+  </section>
+
+  @if (selectedViewingId()) {
+    <div class="toolbar notification">
+      <span>Đang xem lịch từ thông báo</span>
+      <a class="button" routerLink="/viewings/manage">Xem tất cả lịch</a>
+    </div>
+  } @else {
+    <div class="toolbar">
+      <div class="filter-field search">
+        <label for="viewing-search">Tìm lịch xem</label>
+        <div class="search-input">
+          <svg class="icon" aria-hidden="true"><use href="#viewing-search-icon" /></svg>
+          <input
+            id="viewing-search"
+            type="search"
+            [value]="search()"
+            (input)="search.set($any($event.target).value)"
+            [placeholder]="
+              role() === 'OWNER' ? 'Phòng, khu trọ, tên khách hoặc mã lịch' : 'Phòng, khu trọ hoặc mã lịch'
+            "
+          />
+        </div>
+      </div>
+      <div class="filter-field">
+        <label for="property-filter">Khu trọ</label>
+        <select
+          id="property-filter"
+          [value]="propertyFilter()"
+          (change)="propertyFilter.set($any($event.target).value)"
+        >
+          <option value="" [selected]="!propertyFilter()">Tất cả khu trọ</option>
+          @for (property of propertyOptions(); track property.id) {
+            <option [value]="property.id" [selected]="propertyFilter() === property.id">
+              {{ property.name }}
+            </option>
+          }
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="viewing-status">Trạng thái</label>
+        <select id="viewing-status" [value]="filter()" (change)="filter.set($any($event.target).value)">
+          @for (status of filters; track status) {
+            <option [value]="status" [selected]="filter() === status">{{ filterLabel(status) }}</option>
+          }
+        </select>
+      </div>
+      @if (search() || propertyFilter() || filter() !== 'ALL') {
+        <button class="button clear-filters" type="button" (click)="resetFilters()">Xóa bộ lọc</button>
+      }
+    </div>
+  }
+
+  @if (message() || showCreatedHoldBanner()) {
+    <p class="banner success" role="status">
+      <svg class="icon" aria-hidden="true"><use href="#viewing-check" /></svg
+      >{{ message() || 'Đã tạo lượt giữ phòng.' }}
+    </p>
+  }
+  @if (error()) {
+    <p class="banner error" role="alert">{{ error() }}</p>
+  }
+  @if (loaded() && !loading() && role() === 'STAFF' && !actorId()) {
+    <p class="banner warning" role="status">
+      Chưa xác minh được hồ sơ nhân viên. Vui lòng tải lại để cập nhật kết quả hoặc giữ phòng.
+    </p>
+  }
+  @if (loading()) {
+    <p class="sr-only" role="status">Đang tải lịch xem…</p>
+  }
+
+  <section aria-labelledby="viewing-list-heading" [attr.aria-busy]="loading()">
+    <div class="list-heading">
+      <div>
+        <h2 id="viewing-list-heading">Danh sách lịch xem</h2>
+        @if (loaded()) {
+          <span class="list-count" aria-live="polite">{{ filtered().length }} lịch</span>
+        }
+      </div>
+      <span class="zone"
+        ><svg class="icon" aria-hidden="true"><use href="#viewing-clock" /></svg>Giờ Việt Nam (UTC+7)</span
+      >
+    </div>
+
+    @if (loadError()) {
+      <div class="empty">
+        <h3>Không tải được lịch xem</h3>
+        <p role="alert">{{ loadError() }}</p>
+        <button class="button" type="button" (click)="load()" [disabled]="actionsPending()">Thử lại</button>
+      </div>
+    } @else if (!loaded()) {
+      <div class="cards loading-cards">
+        <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+      </div>
+    } @else {
+      <div class="cards">
+        @for (item of filtered(); track item.id) {
+          @let hold = holdFor(item);
+          @let holdNotice = isHoldActor(item) ? holdBlock(item) : '';
+          <article class="card" [attr.aria-labelledby]="'viewing-card-' + item.id">
+            <header class="card-header">
+              <div class="room">
+                <span class="room-icon"
+                  ><svg class="icon" aria-hidden="true"><use href="#viewing-room" /></svg
+                ></span>
+                <div>
+                  <p>{{ propertyName(item) }}</p>
+                  <h3 [id]="'viewing-card-' + item.id">{{ roomName(item) }}</h3>
+                </div>
+              </div>
+              <span class="badge" [attr.data-status]="item.status">{{ labels[item.status] }}</span>
+            </header>
+
+            <div class="appointment">
+              <svg class="icon" aria-hidden="true"><use href="#viewing-calendar" /></svg>
+              <div>
+                <time [attr.datetime]="item.startAt">{{ date(item.startAt) }}</time>
+                <span>{{ timeRange(item.startAt, item.endAt) }}</span>
+              </div>
+            </div>
+            <dl class="people">
+              <div>
+                <dt>Khách hàng</dt>
+                <dd>{{ customerName(item) || 'Chưa có thông tin tên' }}</dd>
+              </div>
+              <div>
+                <dt>Người tiếp nhận</dt>
+                <dd>{{ staffName(item) }}</dd>
+              </div>
+            </dl>
+            @if (item.resultNotes) {
+              <div class="result-note">
+                <strong>Ghi chú kết quả</strong>
+                <p>{{ item.resultNotes }}</p>
+              </div>
+            }
+
+            @if (hold) {
+              <div class="hold-summary">
+                <div class="hold-heading">
+                  <strong
+                    ><svg class="icon" aria-hidden="true"><use href="#viewing-lock" /></svg>Giữ phòng</strong
+                  >
+                  <span class="badge" [attr.data-status]="hold.status">{{ holdLabels[hold.status] }}</span>
+                </div>
+                @if (createdHoldId() === hold.id) {
+                  <p #createdHoldStatus class="hold-created" tabindex="-1" role="status">
+                    <svg class="icon" aria-hidden="true"><use href="#viewing-check" /></svg>
+                    Đã tạo lượt giữ phòng.
+                  </p>
+                }
+                <p>
+                  Hạn giữ <time [attr.datetime]="hold.expiresAt">{{ dateTime(hold.expiresAt) }}</time>
+                </p>
+                @if (isPastHoldDeadline(hold)) {
+                  <p class="overdue">Đã qua hạn giữ. Trạng thái còn chờ xử lý.</p>
+                }
+                @if (canContinueToDeposit(hold)) {
+                  <a
+                    class="button primary"
+                    routerLink="/payments/deposit-receipts"
+                    [queryParams]="{ holdId: hold.id }"
+                  >
+                    {{ hold.status === 'APPROVED' ? 'Xem phiếu thu và hợp đồng' : 'Đến phiếu thu cọc' }} <svg class="icon" aria-hidden="true"><use href="#viewing-arrow" /></svg>
+                  </a>
+                }
+              </div>
+            } @else if (holdListUnavailable(item) && !isHoldActor(item) && !loading()) {
+              <p class="note">Chưa tải được trạng thái giữ phòng. Vui lòng tải lại.</p>
+            }
+
+            @if (cancelId() === item.id) {
+              <div class="inline-editor">
+                <p #cancelPrompt tabindex="-1">Bạn có muốn hủy lịch này? Khách hàng sẽ nhận thông báo.</p>
+                <div class="actions">
+                  <button
+                    class="button"
+                    type="button"
+                    (click)="cancelId.set(null)"
+                    [disabled]="actionsPending()"
+                  >
+                    Quay lại
+                  </button>
+                  <button
+                    class="button danger"
+                    type="button"
+                    (click)="cancelManaged(item)"
+                    [disabled]="actionsPending() || !canCancelManaged(item)"
+                  >
+                    {{ busy() === item.id ? 'Đang hủy…' : 'Xác nhận hủy' }}
+                  </button>
+                </div>
+              </div>
+            } @else if (editor() === item.id && canFinish(item)) {
+              <div class="inline-editor">
+                <label [attr.for]="'notes-' + item.id">Ghi chú kết quả (tối đa 1000 ký tự)</label>
+                <textarea
+                  #resultField
+                  [id]="'notes-' + item.id"
+                  maxlength="1000"
+                  rows="3"
+                  [value]="notes()"
+                  (input)="notes.set($any($event.target).value)"
+                  [disabled]="actionsPending()"
+                ></textarea>
+                @if (!canFinish(item, 'NO_SHOW')) {
+                  <p>Chỉ đánh dấu khách không đến sau giờ kết thúc lịch hẹn.</p>
+                }
+                <div class="actions">
+                  <button
+                    class="button"
+                    type="button"
+                    (click)="editor.set(null)"
+                    [disabled]="actionsPending()"
+                  >
+                    Quay lại
+                  </button>
+                  <button
+                    class="button danger"
+                    type="button"
+                    (click)="finish(item, 'NO_SHOW')"
+                    [disabled]="actionsPending() || !canFinish(item, 'NO_SHOW')"
+                  >
+                    Khách không đến
+                  </button>
+                  <button
+                    class="button primary"
+                    type="button"
+                    (click)="finish(item, 'COMPLETED')"
+                    [disabled]="actionsPending()"
+                  >
+                    {{ busy() === item.id ? 'Đang cập nhật…' : 'Đã xem phòng' }}
+                  </button>
+                </div>
+              </div>
+            } @else if (item.status === 'REQUESTED' && isManager()) {
+              @if (!canClaim(item)) {
+                <p class="note">Đã qua giờ bắt đầu hoặc giờ hẹn không hợp lệ.</p>
+              }
+              <div class="actions">
+                <button
+                  class="button primary"
+                  type="button"
+                  (click)="claim(item)"
+                  [disabled]="actionsPending() || !canClaim(item)"
+                >
+                  {{ busy() === item.id ? 'Đang tiếp nhận…' : 'Tiếp nhận lịch' }}
+                </button>
+                <button
+                  class="button danger"
+                  type="button"
+                  (click)="askCancel(item)"
+                  [disabled]="actionsPending()"
+                >
+                  Hủy yêu cầu
+                </button>
+              </div>
+            } @else if (canCancelManaged(item)) {
+              @if (canManageResult(item)) {
+                <p class="note">Có thể cập nhật kết quả từ giờ bắt đầu lịch hẹn.</p>
+              }
+              <div class="actions">
+                <button
+                  class="button danger"
+                  type="button"
+                  (click)="askCancel(item)"
+                  [disabled]="actionsPending()"
+                >
+                  Hủy lịch xem
+                </button>
+              </div>
+            } @else if (canFinish(item)) {
+              <div class="actions">
+                <button
+                  class="button primary"
+                  type="button"
+                  (click)="openResult(item)"
+                  [disabled]="actionsPending()"
+                >
+                  Cập nhật kết quả
+                </button>
+              </div>
+            } @else if (!hold && isHoldActor(item)) {
+              @if (holdNotice) {
+                <p class="note">{{ loading() ? 'Đang kiểm tra trạng thái phòng…' : holdNotice }}</p>
+              } @else {
+                <div class="actions">
+                  <button
+                    class="button primary"
+                    type="button"
+                    (click)="openHold(item.id)"
+                    [disabled]="actionsPending()"
+                  >
+                    <svg class="icon" aria-hidden="true"><use href="#viewing-lock" /></svg>Giữ phòng
+                  </button>
+                </div>
+              }
+            }
+
+            <details class="references">
+              <summary>Mã tham chiếu</summary>
+              <dl>
+                <div>
+                  <dt>Mã lịch</dt>
+                  <dd>{{ item.id }}</dd>
+                </div>
+                <div>
+                  <dt>Mã khách</dt>
+                  <dd>{{ item.customerId }}</dd>
+                </div>
+                <div>
+                  <dt>Mã phòng</dt>
+                  <dd>{{ item.roomId }}</dd>
+                </div>
+                <div>
+                  <dt>Mã khu trọ</dt>
+                  <dd>{{ item.propertyId }}</dd>
+                </div>
+                @if (item.staffId) {
+                  <div>
+                    <dt>Mã người tiếp nhận</dt>
+                    <dd>{{ item.staffId }}</dd>
+                  </div>
+                }
+                @if (hold) {
+                  <div>
+                    <dt>Mã giữ phòng</dt>
+                    <dd>{{ hold.id }}</dd>
+                  </div>
+                }
+              </dl>
+            </details>
+          </article>
+        } @empty {
+          <div class="empty">
+            <span class="empty-icon"
+              ><svg class="icon" aria-hidden="true"><use href="#viewing-calendar" /></svg
+            ></span>
+            <h3>
+              {{
+                selectedViewingId()
+                  ? 'Không tìm thấy lịch xem trong phạm vi quản lý'
+                  : items().length
+                    ? 'Không có lịch phù hợp'
+                    : 'Chưa có lịch xem phòng'
+              }}
+            </h3>
+            @if (selectedViewingId()) {
+              <a class="button" routerLink="/viewings/manage">Quay về danh sách</a>
+            } @else if (items().length) {
+              <p>Thử đổi từ khóa hoặc bộ lọc.</p>
+              <button class="button" type="button" (click)="resetFilters()">Xóa bộ lọc</button>
+            } @else {
+              <p>Lịch hẹn sẽ xuất hiện khi có khách đặt lịch xem.</p>
+            }
+          </div>
+        }
+      </div>
+    }
+  </section>
+</div>
+
+<app-room-hold-dialog
+  [details]="holdDetails()"
+  [now]="currentTime()"
+  [submitting]="holdBusy()"
+  [checking]="loading()"
+  [blocked]="holdDialogBlock()"
+  [error]="holdError()"
+  (confirmed)="createHold($event)"
+  (dismissed)="dismissHold()"
+/>
+
+<svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="viewing-calendar" viewBox="0 0 24 24">
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2m-8 3h2" />
+  </symbol>
+  <symbol id="viewing-clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </symbol>
+  <symbol id="viewing-confirmed" viewBox="0 0 24 24">
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M7 3v4m10-4v4M3 10h18m-13 5 2.5 2.5L16 13" />
+  </symbol>
+  <symbol id="viewing-check" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12 2.5 2.5L16 9" />
+  </symbol>
+  <symbol id="viewing-refresh" viewBox="0 0 24 24">
+    <path d="M20 7v5h-5m4.6 0a8 8 0 1 0-2.3 5.7" />
+  </symbol>
+  <symbol id="viewing-search-icon" viewBox="0 0 24 24">
+    <circle cx="10.5" cy="10.5" r="5.5" />
+    <path d="m15 15 4 4" />
+  </symbol>
+  <symbol id="viewing-room" viewBox="0 0 24 24">
+    <path d="M4 21h16M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16m-8-13h4m-4 4h4m-3 9v-5h2v5" />
+  </symbol>
+  <symbol id="viewing-lock" viewBox="0 0 24 24">
+    <rect x="5" y="10" width="14" height="11" rx="2" />
+    <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+  </symbol>
+  <symbol id="viewing-arrow" viewBox="0 0 24 24">
+    <path d="M5 12h14m-6-6 6 6-6 6" />
+  </symbol>
+</svg>
