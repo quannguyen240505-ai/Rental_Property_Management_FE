@@ -9,10 +9,11 @@ import {
   signal,
 } from "@angular/core";
 import { FormsModule } from "@angular/forms";
+import { DatePipe } from "@angular/common";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { catchError, forkJoin, map, of, switchMap } from "rxjs";
 import { RentalService } from "../features/rental/rental.service";
-import { RentalContract } from "../features/rental/rental.model";
+import { RentalContract, RentalContractStatus } from "../features/rental/rental.model";
 import { RoomService } from "../features/rooms/room.service";
 import { DemoDataService, TenantProfile } from "./demo-data.service";
 import { RoomItem } from "../features/rooms/room.model";
@@ -24,7 +25,7 @@ export interface ContractSelection {
 @Component({
   selector: "app-contract-picker",
   standalone: true,
-  imports: [FormsModule],
+  imports: [DatePipe, FormsModule],
   template: `
     <label
       >Hợp đồng và người thuê<select
@@ -39,8 +40,8 @@ export interface ContractSelection {
         @for (row of visible(); track row.contract.id) {
           <option [value]="row.contract.id">
             {{ row.room.code }} — {{ row.tenant.fullName }} —
-            {{ row.contract.startDate }} → {{ row.contract.endDate }} ({{
-              row.contract.status
+            {{ row.contract.startDate | date: "dd/MM/yyyy" }} → {{ row.contract.endDate | date: "dd/MM/yyyy" }} ({{
+              statusLabels[row.contract.status] || "Chưa rõ trạng thái"
             }})
           </option>
         }
@@ -80,6 +81,13 @@ export class ContractPickerComponent implements OnInit {
   readonly rows = signal<ContractSelection[]>([]);
   readonly loading = signal(false);
   readonly error = signal("");
+  readonly statusLabels: Record<RentalContractStatus, string> = {
+    DRAFT: "Bản nháp",
+    ACTIVE: "Đang hiệu lực",
+    ENDED: "Đã kết thúc",
+    COMPLETED: "Đã hoàn tất",
+    CANCELLED: "Đã hủy",
+  };
   private rental = inject(RentalService);
   private rooms = inject(RoomService);
   private data = inject(DemoDataService);
