@@ -1,5 +1,7 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, catchError, finalize, map, of, switchMap, throwError } from 'rxjs';
@@ -9,10 +11,10 @@ import { RentalService } from '../rental/rental.service';
 import { CheckoutSettlement } from '../rental/rental.model';
 import { BillingService } from './billing.service';
 import { Invoice } from './billing.models';
-import { formatVnd } from '../../shared/vnd-money.directive';
+import { formatVnd, VndMoneyDirective } from '../../shared/vnd-money.directive';
 import { Confirmation, Deduction, Draft, Execution, Ledger, PaymentProof, Preview, actualTime, pendingObligation, validVnd } from './settlement.models';
 import { SettlementService } from './settlement.service';
-@Component({ selector: 'app-settlement', standalone: true, imports: [FormsModule, ContractPickerComponent], templateUrl: './settlement.component.html', styleUrl: './settlement.component.css' })
+@Component({ selector: 'app-settlement', standalone: true, imports: [DatePipe, FormsModule, RouterLink, VndMoneyDirective, ContractPickerComponent], templateUrl: './settlement.component.html', styleUrls: ['./settlement.component.css', './finance-navigation.css'] })
 export class SettlementComponent {
   private api = inject(SettlementService);
   private rental = inject(RentalService);
@@ -32,6 +34,17 @@ export class SettlementComponent {
   terminalConfirmed = false; draftMissing = false; dirty = false;
   retry: Confirmation | null = null;
   status() { return this.state()?.status ?? this.draft()?.status ?? ''; }
+  label(status: string | undefined): string {
+    const labels: Record<string, string> = {
+      ACTIVE: 'Đang hiệu lực', ENDED: 'Đã kết thúc',
+      DRAFT: 'Bản nháp', APPROVED: 'Đã duyệt', PROCESSING: 'Đang xử lý',
+      READY_FOR_COMPLETION: 'Đủ điều kiện hoàn tất', COMPLETED: 'Đã hoàn tất', CANCELLED: 'Đã hủy',
+      HOLD_PENDING: 'Chờ xác nhận giữ cọc', HELD: 'Đã giữ cọc', NO_DEPOSIT: 'Không có cọc cần giữ',
+      NOT_REQUIRED: 'Không phát sinh', PENDING: 'Chờ chứng từ', CONFIRMED: 'Đã xác nhận',
+      ISSUED: 'Đã phát hành', PARTIALLY_PAID: 'Đã trả một phần', OVERDUE: 'Quá hạn', PAID: 'Đã thanh toán',
+    };
+    return status && Object.hasOwn(labels, status) ? labels[status] : 'Chưa có thông tin';
+  }
   plan() { return this.state()?.plan ?? this.preview()?.plan ?? null; }
   obligation() { const p = this.state()?.plan; return p && this.status() === 'PROCESSING' ? pendingObligation(p, this.proof()) : null; }
   amount() { const p = this.state()?.plan; return this.obligation() === 'REFUND' ? p?.refundDueAmount ?? 0 : p?.additionalDueAmount ?? 0; }
@@ -65,10 +78,38 @@ export class SettlementComponent {
       if (checkout.contractId !== id || !checkout.id) return throwError(() => new Error('CHECKOUT_IDENTITY_MISMATCH'));
       return this.api.draft(checkout.id).pipe(catchError(e => e.status === 404 ? of(null) : throwError(() => e)),
         switchMap(draft => draft && draft.status !== 'DRAFT' ? this.api.execution(draft.settlementId).pipe(map(state => ({ checkout, draft, state }))) : of({ checkout, draft, state: null })));
+    }), switchMap(result => {
+      const plan = result.state?.plan;
+      if (!plan) return of({ ...result, progress: null, progressFailed: false });
+      if (plan.contractId !== id || plan.checkoutId !== result.checkout.id || plan.settlementId !== result.draft?.settlementId) {
+        return throwError(() => new Error('SETTLEMENT_IDENTITY_MISMATCH'));
+      }
+      return this.api.progress(plan.settlementId).pipe(
+        map(progress => {
+          const { billing, payment } = progress;
+          if (billing.settlementId !== plan.settlementId || (payment &&
+            (payment.settlementId !== plan.settlementId || payment.contractId !== id || payment.checkoutId !== plan.checkoutId))) {
+            throw new Error('SETTLEMENT_PROGRESS_IDENTITY_MISMATCH');
+          }
+          return { ...result, progress, progressFailed: false };
+        }),
+        catchError(() => of({ ...result, progress: null, progressFailed: true })),
+      );
     })), result => {
       this.checkout.set(result.checkout); this.draft.set(result.draft); this.state.set(result.state); this.ledger.set(null);
       this.draftMissing = !result.draft; this.deductions = (result.draft?.deductions ?? []).map(x => ({ ...x }));
       this.notice.set(result.draft ? 'Đã tải trạng thái đã lưu.' : 'Chưa tìm thấy bản nháp. Kiểm tra API nếu đã từng lưu.');
+      if (result.progressFailed) {
+        this.error.set('Chưa tải được sổ quyết toán và chứng từ. Hãy tải lại trạng thái để đối chiếu.');
+      }
+      if (result.progress) {
+        const { billing, payment } = result.progress;
+        this.ledger.set(billing);
+        this.proof.set(payment);
+        const retry = this.retry;
+        const confirmed = retry?.obligation === 'REFUND' ? payment?.refundStatus : payment?.additionalPaymentStatus;
+        if (retry && confirmed === 'CONFIRMED') this.clearEvidence();
+      }
     });
   }
   save() {

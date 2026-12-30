@@ -61,7 +61,7 @@ describe("Personal receipts across real AuthService session changes", () => {
   it("clears receipt and confirmation state on logout without another API call", () => {
     login("user-a", "CUSTOMER", "token-a");
     const fixture = render();
-    http.expectOne("/api/deposit-receipts/me").flush(rows("private-a"));
+    http.expectOne("/api/deposit-receipts/me?includeTopups=true").flush(rows("private-a"));
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("private-a");
     fixture.componentInstance.openConfirmation("private-a");
@@ -79,12 +79,12 @@ describe("Personal receipts across real AuthService session changes", () => {
   it("ignores an old response arriving before the session effect and uses the new bearer", () => {
     login("user-a", "CUSTOMER", "token-a");
     const fixture = render();
-    const old = http.expectOne("/api/deposit-receipts/me");
+    const old = http.expectOne("/api/deposit-receipts/me?includeTopups=true");
     login("user-b", "TENANT", "token-b");
     old.flush(rows("private-a"));
     expect(fixture.componentInstance.receipts()).toEqual([]);
     fixture.detectChanges();
-    const fresh = http.expectOne("/api/deposit-receipts/me");
+    const fresh = http.expectOne("/api/deposit-receipts/me?includeTopups=true");
     expect(fresh.request.headers.get("Authorization")).toBe("Bearer token-b");
     fresh.flush(rows("private-b"));
     fixture.detectChanges();
@@ -95,11 +95,11 @@ describe("Personal receipts across real AuthService session changes", () => {
   it("cancels pending receipt reads when the access token is replaced", () => {
     login("same-user", "TENANT", "old-token");
     const fixture = render();
-    const old = http.expectOne("/api/deposit-receipts/me");
+    const old = http.expectOne("/api/deposit-receipts/me?includeTopups=true");
     auth.token.set("refreshed-token");
     fixture.detectChanges();
     expect(old.cancelled).toBe(true);
-    const fresh = http.expectOne("/api/deposit-receipts/me");
+    const fresh = http.expectOne("/api/deposit-receipts/me?includeTopups=true");
     expect(fresh.request.headers.get("Authorization")).toBe("Bearer refreshed-token");
     fresh.flush(rows("same-user-history"));
     fixture.detectChanges();
@@ -108,15 +108,15 @@ describe("Personal receipts across real AuthService session changes", () => {
   it("reloads the same UUID after promotion and blocks tenant confirmation", () => {
     login("same-user", "CUSTOMER", "customer-token");
     const fixture = render();
-    http.expectOne("/api/deposit-receipts/me").flush(rows("historical-receipt"));
+    http.expectOne("/api/deposit-receipts/me?includeTopups=true").flush(rows("historical-receipt"));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector(".confirm-action")).not.toBeNull();
     login("same-user", "TENANT", "tenant-token");
     fixture.detectChanges();
     expect(fixture.componentInstance.receipts()).toEqual([]);
-    const fresh = http.expectOne("/api/deposit-receipts/me");
+    const fresh = http.expectOne("/api/deposit-receipts/me?includeTopups=true");
     expect(fresh.request.headers.get("Authorization")).toBe("Bearer tenant-token");
-    expect(fresh.request.params.keys()).toEqual([]);
+    expect(fresh.request.params.keys()).toEqual(["includeTopups"]);
     fresh.flush(rows("historical-receipt"));
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("historical-receipt");
@@ -128,19 +128,19 @@ describe("Personal receipts across real AuthService session changes", () => {
   it("drops a previous session error without changing the new session", () => {
     login("user-a", "CUSTOMER", "token-a");
     const fixture = render();
-    const old = http.expectOne("/api/deposit-receipts/me");
+    const old = http.expectOne("/api/deposit-receipts/me?includeTopups=true");
     login("user-b", "TENANT", "token-b");
     old.flush({}, { status: 401, statusText: "Unauthorized" });
     expect(auth.token()).toBe("token-b");
     expect(fixture.componentInstance.error()).toBe("");
     fixture.detectChanges();
-    http.expectOne("/api/deposit-receipts/me").flush([]);
+    http.expectOne("/api/deposit-receipts/me?includeTopups=true").flush([]);
     expect(fixture.componentInstance.loading()).toBe(false);
   });
   it("cancels the old confirmation request and hides the modal after a session switch", () => {
     login("user-a", "CUSTOMER", "token-a");
     const fixture = render();
-    http.expectOne("/api/deposit-receipts/me").flush(rows("private-a"));
+    http.expectOne("/api/deposit-receipts/me?includeTopups=true").flush(rows("private-a"));
     fixture.detectChanges();
     const component = fixture.componentInstance;
     component.openConfirmation("private-a");
@@ -153,7 +153,7 @@ describe("Personal receipts across real AuthService session changes", () => {
     fixture.detectChanges();
     expect(post.cancelled).toBe(true);
     expect(fixture.nativeElement.querySelector("dialog").open).toBe(false);
-    http.expectOne("/api/deposit-receipts/me").flush(rows("private-b"));
+    http.expectOne("/api/deposit-receipts/me?includeTopups=true").flush(rows("private-b"));
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("private-b");
     expect(fixture.nativeElement.textContent).not.toContain("private-a");

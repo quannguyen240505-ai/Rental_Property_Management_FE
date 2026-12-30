@@ -12,17 +12,44 @@
   @if (busy()) {
     <p role="status">Đang xử lý…</p>
   }
+  @if (message()) {
+    <p class="success" role="status">{{ message() }}</p>
+  }
+  @if (room.roomId) {
+    <div class="actions">
+      <button type="button" (click)="load()" [disabled]="busy()">Tải lại công tơ</button>
+    </div>
+  }
   @if (history(); as data) {
-    <ul>
-      @for (meter of data.meters; track meter.id) {
-        <li>
-          {{ labels[meter.utilityType] }} · {{ meter.serialNumber }} · từ
-          {{ meter.installedAt | date: "dd/MM/yyyy HH:mm" : "+0700" }}
-        </li>
-      } @empty {
-        <li>Phòng chưa có công tơ đã đăng ký.</li>
-      }
-    </ul>
+    @if (data.meters.length) {
+      <div class="scroll"><table>
+        <thead>
+          <tr>
+            <th scope="col">Loại công tơ</th><th scope="col">Số sê-ri</th>
+            <th scope="col">Ngày lắp đặt</th><th scope="col">Trạng thái</th>
+            <th scope="col">Chỉ số gần nhất</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (meter of data.meters; track meter.id) {
+            <tr>
+              <td>{{ labels[meter.utilityType] }}</td><td>{{ meter.serialNumber }}</td>
+              <td>{{ meter.installedAt | date: "dd/MM/yyyy HH:mm" : "+0700" }}</td>
+              <td>{{ isCurrentMeter(meter.id) ? "Đang sử dụng" : "Đã thay thế" }}</td>
+              <td>
+                @if (latestReading(meter.id); as last) {
+                  {{ last.value | number: "1.0-3" }} · {{ labels[last.status] }}
+                } @else {
+                  Chưa ghi chỉ số
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table></div>
+    } @else {
+      <p>Phòng chưa có công tơ đã đăng ký.</p>
+    }
     @if (owner()) {
       <form #registrationForm="ngForm" (ngSubmit)="registerMeter()">
         <fieldset class="fields" [disabled]="busy()">
@@ -201,7 +228,7 @@
         >Ngày tại biên kỳ
         <input type="date" [(ngModel)]="boundaryDate" [disabled]="busy()" />
       </label>
-      <button type="button" [disabled]="busy()" (click)="load()">
+      <button type="button" [disabled]="busy()" (click)="filterBoundary()">
         Tra cứu
       </button>
     </div>
@@ -231,7 +258,7 @@
         </button>
       </div>
     }
-    @if (data.readings.length) {
+    @if (visibleReadings().length) {
       <div class="scroll">
         <table>
           <thead>
@@ -246,7 +273,7 @@
             </tr>
           </thead>
           <tbody>
-            @for (reading of data.readings; track reading.id) {
+            @for (reading of visibleReadings(); track reading.id) {
               <tr>
                 <td>{{ serial(reading.meterId) }}</td>
                 <td>

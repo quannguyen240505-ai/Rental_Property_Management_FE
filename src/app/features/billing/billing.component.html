@@ -9,7 +9,7 @@
     }
   </header>
   @if (currentRole() === 'OWNER') {
-    <p><a href="/owner/settlements">Quyết toán trả phòng</a></p>
+    <p><a class="finance-nav" routerLink="/owner/settlements">Quyết toán trả phòng</a></p>
   }
   <app-debt-summary [refresh]="debtRefresh()" />
 

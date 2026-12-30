@@ -21,7 +21,7 @@ export interface PaymentProof {
   refundEvidenceFinalized: boolean; additionalPaymentEvidenceFinalized: boolean;
   cancellationFenced: boolean; pendingFinancialOperations: boolean;
 }
-export interface Progress { billing: Ledger; payment: PaymentProof; }
+export interface Progress { billing: Ledger; payment: PaymentProof | null; }
 export interface Confirmation { operationId: string; obligation: 'REFUND' | 'ADDITIONAL'; amount: number; method: 'CASH' | 'BANK_TRANSFER'; evidenceReference: string; actualAt: string; }
 export interface Terminal { kind: string; rentalAckId: string | null; finishedAt: string | null; }
 export const validVnd = (n: number) => Number.isSafeInteger(n) && n >= 0;

@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
-import { Component, DestroyRef, inject, input, signal } from "@angular/core";
+import { Component, DestroyRef, computed, inject, input, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
 import { Observable, finalize, switchMap } from "rxjs";
@@ -36,6 +36,15 @@ export class RoomMetersComponent {
   readonly busy = signal(false);
   readonly error = signal("");
   readonly history = signal<RoomMeterHistory | null>(null);
+  readonly message = signal("");
+  private readonly selectedBoundary = signal("");
+  readonly visibleReadings = computed(() => {
+    const readings = this.history()?.readings ?? [];
+    const boundary = this.selectedBoundary();
+    if (!boundary) return readings;
+    const time = Date.parse(boundary + "T00:00:00+07:00");
+    return readings.filter((reading) => Date.parse(reading.measuredAt) === time);
+  });
   readonly labels = {
     ELECTRICITY: "Điện (kWh)",
     WATER: "Nước (m³)",
@@ -66,6 +75,10 @@ export class RoomMetersComponent {
   selection(room: RoomSelection) {
     this.room = { propertyId: room.propertyId, roomId: room.roomId };
     this.history.set(null);
+    this.boundaryDate = "";
+    this.selectedBoundary.set("");
+    this.error.set("");
+    this.message.set("");
     this.register.serialNumber = "";
     this.register.installedAt = "";
     this.resetReading();
@@ -74,7 +87,12 @@ export class RoomMetersComponent {
   }
 
   load() {
-    this.run(this.api.roomMeters(this.room, this.boundaryDate));
+    this.message.set("");
+    this.run(this.api.roomMeters(this.room));
+  }
+
+  filterBoundary() {
+    this.selectedBoundary.set(this.boundaryDate);
   }
 
   registerMeter() {
@@ -166,16 +184,30 @@ export class RoomMetersComponent {
     );
   }
 
+  isCurrentMeter(meterId: string): boolean {
+    const meters = this.history()?.meters ?? [];
+    const meter = meters.find((item) => item.id === meterId);
+    return !!meter && !meters.some((item) => item.utilityType === meter.utilityType &&
+      Date.parse(item.installedAt) > Date.parse(meter.installedAt));
+  }
+
+  latestReading(meterId: string): RentalMeterReading | undefined {
+    const readings = this.history()?.readings ?? [];
+    return readings.find((reading) => reading.meterId === meterId && reading.current);
+  }
+
   private vietnamInstant(value: string) {
     return new Date(value + "+07:00").toISOString();
   }
 
   private save(request: Observable<unknown>, onSaved: () => void) {
+    this.message.set("");
     this.run(
       request.pipe(
         switchMap(() => {
           onSaved();
-          return this.api.roomMeters(this.room, this.boundaryDate);
+          this.message.set("Đã lưu. Đang tải lại dữ liệu công tơ.");
+          return this.api.roomMeters(this.room);
         }),
       ),
     );
@@ -191,7 +223,10 @@ export class RoomMetersComponent {
         finalize(() => this.busy.set(false)),
       )
       .subscribe({
-        next: (history) => this.history.set(history),
+        next: (history) => {
+          this.history.set(history);
+          if (this.message()) this.message.set("Đã lưu và cập nhật dữ liệu công tơ.");
+        },
         error: (error: HttpErrorResponse) => {
           if ([401, 403, 404].includes(error.status)) this.history.set(null);
           const detail = error.error?.message ?? error.error?.detail;
@@ -205,7 +240,11 @@ export class RoomMetersComponent {
             INVALID_METER_REPLACEMENT:
               "Thông tin thay công tơ mâu thuẫn với lịch sử đã ghi.",
             INVALID_MEASURED_AT:
-              "Thời điểm đo hoặc lắp đặt phải là thời điểm đã qua.",
+              "Thời điểm đo hoặc lắp đặt không được ở tương lai.",
+            METER_INDEX_DECREASED:
+              "Chỉ số không khớp thứ tự tăng của công tơ. Hãy đối chiếu các lần đo liền trước, liền sau và chỉ số khi thay công tơ.",
+            METER_ALREADY_REGISTERED:
+              "Phòng đã có công tơ loại này. Dùng chức năng thay công tơ khi ghi chỉ số.",
           };
           this.error.set(
             messages[detail] ??

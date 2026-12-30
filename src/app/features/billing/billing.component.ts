@@ -10,6 +10,7 @@ import { HttpErrorResponse, HttpEventType } from "@angular/common/http";
 import { Component, DestroyRef, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
+import { RouterLink } from "@angular/router";
 import { Observable, filter, finalize, map, tap } from "rxjs";
 import { formatVnd } from "../../shared/vnd-money.directive";
 import {
@@ -43,6 +44,7 @@ const currentMonth = () => {
   imports: [
     CommonModule,
     FormsModule,
+    RouterLink,
 
     RoomPickerComponent,
     ContractPickerComponent,
@@ -55,7 +57,7 @@ const currentMonth = () => {
     RoomMetersComponent,
   ],
   templateUrl: "./billing.component.html",
-  styleUrl: "./billing.component.css",
+  styleUrls: ["./billing.component.css", "./finance-navigation.css"],
 })
 export class BillingComponent {
   private readonly auth = inject(AuthService, { optional: true });
