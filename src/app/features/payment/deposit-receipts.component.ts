@@ -20,7 +20,7 @@ import {
   RoomPickerComponent,
   RoomSelection,
 } from "../../shared/room-picker.component";
-import { DemoDataService, Hold } from "../../shared/demo-data.service";
+import { DemoDataService, Hold, RoomEligibility } from "../../shared/demo-data.service";
 import { ActivatedRoute } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
@@ -141,8 +141,15 @@ export class DepositReceiptsComponent {
       receipt,
       this.audit() ?? this.progressAudit(),
       !!receipt && this.customerConfirmation() === receipt.id,
-      !!hold && paymentTimestamp(hold.expiresAt, "+07:00") <= this.now(),
+      hold?.status === "PENDING_VERIFICATION" && paymentTimestamp(hold.expiresAt, "+07:00") <= this.now(),
     );
+  });
+  readonly currentProgressIndex = computed(() => this.progress().findIndex((step) => step.state === "current"));
+  readonly displayedReceiptStatus = computed(() => {
+    const row = this.receipt();
+    return row?.status === "REPORTED" && this.progress()[2].state === "done"
+      ? "CUSTOMER_CONFIRMED"
+      : row?.status ?? "";
   });
   historyHoldId = "";
   readonly receipts = signal<DepositReceipt[]>([]);
@@ -325,6 +332,16 @@ export class DepositReceiptsComponent {
     this.clearSelection();
     if (id !== null) this.loadLinkedHold(id);
   }
+  refreshProgress(): void {
+    const hold = this.activeHold();
+    if (!hold || this.busy() || this.selectionBusy() || this.confirmVerification()) return;
+    if (this.linkedHoldId() !== null) {
+      this.retryLinkedHold();
+    } else {
+      this.selectHold(hold.id, this.historyHoldId === hold.id);
+    }
+  }
+
   retryLinkedHold() {
     const id = this.linkedHoldId();
     if (id !== null && !this.busy() && !this.selectionBusy())
@@ -431,10 +448,7 @@ export class DepositReceiptsComponent {
       });
   }
   private matchesHold(
-    row: Pick<
-      DepositReceipt,
-      "holdId" | "propertyId" | "roomId" | "customerId"
-    >,
+    row: Pick<RoomEligibility, "holdId" | "propertyId" | "roomId" | "customerId">,
     hold: Hold,
   ): boolean {
     return (
@@ -809,7 +823,6 @@ export class DepositReceiptsComponent {
     const hold = this.activeHold();
     const receipt = this.receipt();
     return this.auth.role() === "OWNER" && hold?.status === "APPROVED" &&
-      paymentTimestamp(hold.expiresAt, "+07:00") > this.now() &&
       receipt?.status === "OWNER_VERIFIED" && this.matchesHold(receipt, hold);
   }
 
@@ -822,11 +835,24 @@ export class DepositReceiptsComponent {
     const version = this.selectionVersion;
     const session = this.sessionSignature();
     const current = () => this.selectionCurrent(version, session) && this.activeHold()?.id === hold.id;
-    this.contractRequest = this.rental.getContracts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (contracts) => {
+    this.contractRequest = forkJoin({
+      eligibility: this.data.roomEligibility(hold.roomId),
+      contracts: this.rental.getContracts(),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ eligibility, contracts }) => {
         if (!current()) return;
-        this.contractLink.set({ holdId: hold.id,
-          existingId: contracts.find((contract) => contract.holdId === hold.id)?.id ?? null });
+        const matches = contracts.filter((contract) => contract.holdId === hold.id);
+        if (matches.length > 1 || matches.some((contract) => contract.roomId !== hold.roomId)) {
+          this.contractLinkError.set("Có hợp đồng không nhất quán với lượt giữ. Hãy kiểm tra danh sách hợp đồng.");
+          return;
+        }
+        if (!matches.length && (eligibility?.eligible !== true || eligibility.roomStatus !== "RESERVED" ||
+            eligibility.requiresHoldId !== true || eligibility.holdStatus !== "APPROVED" ||
+            !this.matchesHold(eligibility, hold))) {
+          this.contractLinkError.set("Phòng hoặc lượt giữ hiện không còn đủ điều kiện tạo hợp đồng.");
+          return;
+        }
+        this.contractLink.set({ holdId: hold.id, existingId: matches[0]?.id ?? null });
       },
       error: () => {
         if (current()) this.contractLinkError.set("Chưa kiểm tra được hợp đồng của lượt giữ. Vui lòng thử lại.");
@@ -837,8 +863,8 @@ export class DepositReceiptsComponent {
   canOpenContract(): boolean {
     const link = this.contractLink();
     const hold = this.activeHold();
-    return this.canCheckContract() && !!hold && !!link && link.holdId === hold.id && !link.existingId &&
-      this.collectionEligibility.get(hold.id)?.roomStatus === "RESERVED";
+    // A create link is set only after Property confirms eligibility and Rental finds no contract for this hold.
+    return this.canCheckContract() && !!hold && link?.holdId === hold.id && link.existingId === null;
   }
 
   canVerifyReceipt(): boolean {

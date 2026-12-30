@@ -20,32 +20,33 @@ import { formatVnd } from "../../shared/vnd-money.directive";
     @if (error()) {
       <p role="alert">{{ error() }}</p>
     }
-    <button type="button" (click)="load(page()?.page || 0)" [disabled]="busy()">
-      Tải lại hóa đơn
-    </button>
+    <div class="invoice-toolbar">
+      @if (busy()) { <p role="status">Đang tải hóa đơn…</p> }
+      @else if (page(); as p) { <p>{{ p.totalElements }} hóa đơn</p> }
+      <button type="button" (click)="load(page()?.page || 0)" [disabled]="busy()">Tải lại hóa đơn</button>
+    </div>
     @if (page(); as p) {
-      <p>{{ p.totalElements }} hóa đơn</p>
-      <div class="scroll">
+      <div class="scroll" [attr.aria-busy]="busy()">
         <table>
           <thead>
             <tr>
               <th>Kỳ</th>
               <th>Trạng thái</th>
-              <th>Tổng tiền</th>
-              <th>Đã trả</th>
-              <th>Còn phải trả</th>
-              <th></th>
+              <th class="money-cell">Tổng tiền</th>
+              <th class="money-cell">Đã trả</th>
+              <th class="money-cell">Còn phải trả</th>
+              <th class="action-cell">Thao tác</th>
             </tr>
           </thead>
           <tbody>
             @for (i of p.content; track i.id) {
               <tr>
                 <td>{{ i.rentalPeriodNumber ? 'thuê ' + i.rentalPeriodNumber : i.billingPeriod }}</td>
-                <td>{{ labels[i.status] }}</td>
-                <td>{{ money(i.totalAmount) }} đ</td>
-                <td>{{ money(i.paidAmount) }} đ</td>
-                <td>{{ money(i.outstandingAmount) }} đ</td>
-                <td>
+                <td><span class="invoice-state" [attr.data-status]="i.status">{{ labels[i.status] || i.status }}</span></td>
+                <td class="money-cell">{{ money(i.totalAmount) }} VNĐ</td>
+                <td class="money-cell">{{ money(i.paidAmount) }} VNĐ</td>
+                <td class="money-cell outstanding">{{ money(i.outstandingAmount) }} VNĐ</td>
+                <td class="action-cell">
                   <button type="button" (click)="selected.set(i)">
                     Xem chi tiết
                   </button>
@@ -53,7 +54,7 @@ import { formatVnd } from "../../shared/vnd-money.directive";
               </tr>
             } @empty {
               <tr>
-                <td colspan="6">Chưa có hóa đơn đã phát hành.</td>
+                <td colspan="6" class="empty-invoices">Chưa có hóa đơn đã phát hành.</td>
               </tr>
             }
           </tbody>
@@ -165,7 +166,26 @@ import { formatVnd } from "../../shared/vnd-money.directive";
       }
       .scroll {
         overflow-x: auto;
+        border: 1px solid var(--rp-border);
+        border-radius: var(--rp-radius-md);
       }
+      .invoice-toolbar {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        margin: 16px 0 10px;
+      }
+      .invoice-toolbar p { margin: 0; color: var(--rp-text-muted); }
+      .invoice-toolbar button { margin-inline-start: auto; }
+      .money-cell, .action-cell { text-align: right; white-space: nowrap; }
+      .money-cell { font-variant-numeric: tabular-nums; }
+      .outstanding { font-weight: 700; }
+      .invoice-state {
+        display: inline-block; padding: 3px 9px; border-radius: 999px;
+        background: #edf4f1; font-size: .82rem; font-weight: 650;
+      }
+      .invoice-state[data-status="PAID"] { background: var(--rp-mint-100); color: var(--rp-emerald-950); }
+      .invoice-state[data-status="OVERDUE"] { background: #fff0ee; color: #963a31; }
+      .invoice-state[data-status="PARTIALLY_PAID"] { background: #fff5e2; color: #785411; }
+      .empty-invoices { text-align: center; padding: 24px; color: var(--rp-text-muted); }
       table {
         width: 100%;
         border-collapse: collapse;

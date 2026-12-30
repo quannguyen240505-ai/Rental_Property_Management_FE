@@ -1,0 +1,58 @@
+
+.rp-contract-field { display: grid; gap: 5px; color: var(--rp-text); font-size: .85rem; font-weight: 650; }
+.rp-contract-field :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-sm);
+  color: var(--rp-text);
+  background: var(--rp-surface);
+  font: inherit;
+  font-weight: 500;
+}
+.rp-contract-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid var(--rp-emerald-600);
+  border-radius: var(--rp-radius-sm);
+  background: var(--rp-emerald-600);
+  color: #fff;
+  font: 650 .86rem/1.2 var(--rp-font);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rp-contract-btn.secondary { color: var(--rp-emerald-900); background: var(--rp-surface); border-color: var(--rp-border); }
+.rp-contract-btn:not(:disabled):hover { background: var(--rp-emerald-900); color: #fff; }
+.rp-contract-btn.secondary:not(:disabled):hover { background: var(--rp-mint-100); color: var(--rp-emerald-950); }
+.rp-contract-btn:disabled { opacity: .55; cursor: not-allowed; }
+.rp-contract-link { color: var(--rp-emerald-900); text-underline-offset: 3px; font-weight: 650; }
+.rp-contract-link:focus-visible, .rp-contract-btn:focus-visible,
+.rp-contract-field :is(input, select, textarea):focus-visible { outline: 2px solid var(--rp-focus-ring); outline-offset: 2px; }
+.rp-contract-notice {
+  margin: 9px 0;
+  padding: 9px 12px;
+  border-radius: var(--rp-radius-sm);
+  background: var(--rp-canvas);
+  color: var(--rp-text);
+  font-size: .88rem;
+}
+.rp-contract-notice.warning, .rp-contract-badge.pending { background: #fff5df; color: #764707; }
+.rp-contract-notice.error { background: #fff0ef; color: #982c28; }
+.rp-contract-notice.success, .rp-contract-badge.done { background: var(--rp-mint-100); color: var(--rp-emerald-900); }
+.rp-contract-badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #edf3f0;
+  color: var(--rp-text);
+  font-size: .79rem;
+  font-weight: 670;
+  white-space: nowrap;
+}
+.workflow-note { color: var(--rp-text-muted); font-size: .83rem; margin: 8px 0; }

@@ -515,3 +515,16 @@ dd {
     text-wrap: balance;
   }
 }
+
+.progress-head { align-items: center; margin-bottom: 0; }
+.steps li { padding: 11px; }
+.steps [data-state="done"] { background: #f2fbf6; border-color: var(--rp-border); }
+.steps [aria-current="step"] { box-shadow: inset 0 2px var(--rp-emerald-600); }
+.progress-next {
+  margin-top: 12px;
+  border-inline-start: 3px solid var(--rp-emerald-600);
+  padding: 6px 10px;
+  background: var(--rp-canvas);
+}
+.progress-next strong { margin-inline-end: 8px; color: var(--rp-emerald-950); }
+.amount { font-variant-numeric: tabular-nums; }

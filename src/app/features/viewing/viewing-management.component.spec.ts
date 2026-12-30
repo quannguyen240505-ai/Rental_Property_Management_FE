@@ -401,11 +401,13 @@ describe('ViewingManagementComponent', () => {
   });
 
   it('shows the approved-hold receipt link only to the owner', () => {
-    holdApi.byProperty.mockReturnValue(of([{ ...pendingHold, status: 'APPROVED', roomStatus: 'RESERVED' }]));
+    holdApi.byProperty.mockReturnValue(of([{ ...pendingHold, status: 'APPROVED', roomStatus: 'RESERVED', approvedAt: '2026-12-04T10:00:00' }]));
     const f = viewCompleted();
     expect(f.nativeElement.querySelector('article a')).toBeNull();
     role.set('OWNER');
+    f.componentInstance.currentTime.set(Date.parse('2026-12-05T09:01:00+07:00'));
     f.detectChanges();
+    expect(f.nativeElement.textContent).not.toContain('Đã qua hạn giữ');
     const link: HTMLAnchorElement = f.nativeElement.querySelector('article a');
     expect(link.textContent?.trim()).toBe('Xem phiếu thu và hợp đồng');
     expect(link.getAttribute('href')).toBe('/payments/deposit-receipts?holdId=' + pendingHold.id);
@@ -414,7 +416,7 @@ describe('ViewingManagementComponent', () => {
   it.each(Object.keys(HOLD_STATUS_LABELS) as RoomHoldStatus[])(
     'restores the persisted %s state on reload',
     (status) => {
-      holdApi.byProperty.mockReturnValue(of([{ ...pendingHold, status, roomStatus: status === 'APPROVED' ? 'RESERVED' : pendingHold.roomStatus }]));
+      holdApi.byProperty.mockReturnValue(of([{ ...pendingHold, status, approvedAt: status === 'APPROVED' ? '2026-12-04T10:00:00' : null, roomStatus: status === 'APPROVED' ? 'RESERVED' : pendingHold.roomStatus }]));
       if (status === 'APPROVED') role.set('OWNER');
       const f = viewCompleted();
       expect(f.nativeElement.querySelector('.hold-summary').textContent).toContain(

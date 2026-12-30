@@ -1,0 +1,92 @@
+@if (editable && remaining !== 0) {
+  <form class="topup-form" #form="ngForm" (ngSubmit)="collect()">
+    <label class="rp-contract-field">
+      Số tiền thực nhận (VNĐ)
+      <input name="amount" type="text" inputmode="numeric" vndMoney required
+        [(ngModel)]="amount" [disabled]="busy() || locked" />
+    </label>
+    <label class="rp-contract-field">
+      Hình thức
+      <select name="method" [(ngModel)]="paymentMethod" [disabled]="busy() || locked">
+        <option value="CASH">Tiền mặt</option>
+        <option value="BANK_TRANSFER">Chuyển khoản</option>
+      </select>
+    </label>
+    <label class="rp-contract-field">
+      Link minh chứng (tùy chọn)
+      <input name="evidence" maxlength="500" [(ngModel)]="evidenceUrl" [disabled]="busy() || locked" />
+    </label>
+    <button class="rp-contract-btn" type="submit"
+      [disabled]="busy() || loading() || locked || form.invalid || !validAmount()">
+      {{ busy() ? "Đang xử lý…" : "Ghi nhận khoản đã nhận" }}
+    </button>
+  </form>
+}
+
+<div class="topup-list-header">
+  <h3>Các khoản thu</h3>
+  <button class="rp-contract-btn secondary" type="button" (click)="load()" [disabled]="busy() || loading()">
+    Tải lại các khoản thu
+  </button>
+</div>
+@if (error()) { <p class="rp-contract-notice error" role="alert">{{ error() }}</p> }
+@if (message()) { <p class="rp-contract-notice success" role="status">{{ message() }}</p> }
+@if (loading()) { <p class="rp-contract-notice" role="status">Đang tải các khoản thu thêm…</p> }
+@if (busy()) { <p class="rp-contract-notice" role="status">Đang xử lý khoản cọc…</p> }
+
+@if (appliedTopups().length || (!loading() && receipts().length)) {
+  <div class="topup-table">
+    <table>
+      <thead><tr>
+        <th scope="col">Mã phiếu</th>
+        <th scope="col">Hình thức</th>
+        <th scope="col" class="money-cell">Số tiền (VNĐ)</th>
+        <th scope="col">Trạng thái</th>
+        @if (editable) { <th scope="col">Thao tác</th> }
+      </tr></thead>
+      <tbody>
+        @for (entry of appliedTopups(); track entry.depositId) {
+          <tr>
+            <td class="receipt-code">{{ entry.receiptCode || entry.receiptId }}</td>
+            <td>{{ paymentMethodFor(entry.receiptId) }}</td>
+            <td class="money-cell">{{ money(entry.appliedAmount) }}</td>
+            <td><span class="rp-contract-badge done">Đã áp dụng</span></td>
+            @if (editable) { <td></td> }
+          </tr>
+        }
+        @for (receipt of receipts(); track receipt.id) {
+          @if (!isApplied(receipt)) {
+          <tr>
+            <td class="receipt-code">{{ receipt.id }}</td>
+            <td>{{ receipt.paymentMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản" }}</td>
+            <td class="money-cell">{{ money(receipt.amount) }}</td>
+            <td>
+              @if (receipt.status === "OWNER_VERIFIED") {
+                <span class="rp-contract-badge">Đã xác minh</span>
+              } @else {
+                <span class="rp-contract-badge pending">Chờ xác minh</span>
+              }
+            </td>
+            @if (editable) {
+              <td>
+                @if (receipt.status === "REPORTED") {
+                  <button class="rp-contract-btn secondary" type="button" (click)="verify(receipt)"
+                    [disabled]="busy() || locked">Xác minh tiền</button>
+                } @else if (!isApplied(receipt) && remaining !== 0) {
+                  <button class="rp-contract-btn secondary" type="button" (click)="apply(receipt)"
+                    [disabled]="!canApply(receipt)">Áp dụng vào cọc</button>
+                }
+              </td>
+            }
+          </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+  @if (remaining === 0) {
+    <p class="workflow-note">Hợp đồng đã đủ cọc.</p>
+  }
+} @else if (!loading() && !error()) {
+  <p class="rp-contract-notice">Chưa ghi nhận khoản cọc bổ sung.</p>
+}

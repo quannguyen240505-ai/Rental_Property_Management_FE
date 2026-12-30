@@ -9,6 +9,7 @@ import { AppComponent } from "./app.component";
 import { AuthSessionCoordinatorService } from "./core/auth/auth-session-coordinator.service";
 import { authInterceptor } from "./core/auth/auth.interceptor";
 import { AuthService } from "./core/auth/auth.service";
+import { ProfileService } from "./features/users/profile/profile.service";
 import { NotificationService } from "./features/notifications/notification.service";
 
 @Component({ standalone: true, template: "<p>Page</p>" })
@@ -34,13 +35,14 @@ describe("AppComponent public navigation", () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: ProfileService, useValue: { getProfile: () => of(null) } },
         provideRouter([
           { path: "rooms", component: TestPage },
           { path: "login", component: TestPage },
           { path: "owner", component: TestPage },
         ]),
         { provide: AuthService, useValue: {
-          token, role, isAuthenticated: () => !!token(), logout, logoutFromServer,
+          token, role, userId: () => null, isAuthenticated: () => !!token(), logout, logoutFromServer,
           activeSessionId: () => token() ? 0 : null,
         } },
         { provide: NotificationService, useValue: {
@@ -116,6 +118,7 @@ describe("AppComponent AI assistant integration", () => {
         provideAppInitializer(() => { inject(AuthSessionCoordinatorService); }),
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
+        { provide: ProfileService, useValue: { getProfile: () => of(null) } },
       ],
     });
     http = TestBed.inject(HttpTestingController);

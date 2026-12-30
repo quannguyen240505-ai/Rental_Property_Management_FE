@@ -98,7 +98,7 @@ export function receiptProgress(
       : holdStatusLabel(holdStatus ?? "");
   const cancelled = receipt?.status === "CANCELLED";
   const transfer = receipt?.paymentMethod === "BANK_TRANSFER";
-  const awaitingConfirmation = receipt?.status === "REPORTED" && !transfer;
+  const awaitingConfirmation = receipt?.status === "REPORTED" && !transfer && !closed;
   return [
     {
       label: "Tạo giữ phòng",
@@ -129,7 +129,7 @@ export function receiptProgress(
       detail: confirmed
         ? "Đã xác nhận biên nhận"
         : transfer
-          ? "Áp dụng cho tiền mặt"
+          ? "Miễn xác nhận tiền mặt"
           : awaitingConfirmation
             ? "Chờ khách xác nhận"
             : receipt
@@ -137,7 +137,7 @@ export function receiptProgress(
               : "Sau khi lập phiếu tiền mặt",
       state: confirmed
         ? "done"
-        : transfer || cancelled
+        : transfer || cancelled || closed
           ? "unavailable"
           : awaitingConfirmation
             ? "current"

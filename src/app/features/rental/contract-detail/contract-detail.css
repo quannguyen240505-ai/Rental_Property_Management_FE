@@ -23,20 +23,6 @@
     margin: 0;
 }
 
-.back-btn {
-    display: inline-block;
-    background: #0f766e;
-    color: white;
-    padding: 11px 18px;
-    border-radius: 8px;
-    text-decoration: none;
-    white-space: nowrap;
-}
-
-.back-btn:hover {
-    background: #115e59;
-}
-
 /* THÔNG TIN HỢP ĐỒNG */
 
 .detail-card {
@@ -128,46 +114,6 @@
     line-height: 1.6;
 }
 
-.deposit-warning {
-    padding: 12px 16px;
-    border-radius: 8px;
-    background: #fffbeb;
-    color: #92400e !important;
-    border: 1px solid #fde68a;
-    margin-top: 16px;
-}
-
-.activate-error {
-    padding: 12px 16px;
-    border-radius: 8px;
-    background: #fef2f2;
-    color: #b91c1c !important;
-    border: 1px solid #fecaca;
-}
-
-.activate-btn {
-    display: inline-block;
-    margin-top: 12px;
-    padding: 12px 20px;
-    border: none;
-    border-radius: 8px;
-    background: #0f766e;
-    color: #ffffff;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.2s ease;
-}
-
-.activate-btn:hover:not(:disabled) {
-    background: #115e59;
-}
-
-.activate-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
 /* THÔNG BÁO */
 
 .message {
@@ -230,37 +176,6 @@
         gap: 20px;
     }
 
-    .form-field {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        min-width: 0;
-    }
-
-    .form-field label {
-        color: #334155;
-        font-size: 14px;
-        font-weight: 600;
-    }
-
-    .form-field input,
-    .form-field textarea {
-        width: 100%;
-        box-sizing: border-box;
-        padding: 12px;
-        border: 1px solid #cbd5e1;
-        border-radius: 8px;
-        font: inherit;
-        color: #0f172a;
-        background: #ffffff;
-    }
-
-    .form-field input:focus,
-    .form-field textarea:focus {
-        outline: 2px solid #0f766e;
-        outline-offset: 1px;
-    }
-
     .full-width {
         grid-column: 1 / -1;
     }
@@ -300,3 +215,57 @@
         margin-top: 24px;
     }
 }
+.deposit-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.deposit-metrics .detail-item {
+  padding: 12px 14px;
+  background: var(--rp-canvas);
+  border: 1px solid var(--rp-border);
+  border-radius: var(--rp-radius-md);
+}
+.deposit-metrics span { font-variant-numeric: tabular-nums; }
+.deposit-metrics .metric-hint { color: var(--rp-text-muted); font-size: .84rem; font-weight: 500; }
+.deposit-metrics .remaining:not(.is-funded) { background: #fff8ea; border-color: #f1dfbc; }
+.status[data-status="ACTIVE"] { background: var(--rp-mint-100); color: var(--rp-emerald-900); }
+@media (max-width: 850px) { .deposit-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.deposit-card + .detail-card { margin-top: 16px; }
+
+.contract-detail-page { margin-block-start: 24px; }
+.page-header { margin-bottom: 14px; }
+.workflow-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+.workflow-nav button {
+    display: flex; align-items: center; gap: 8px; text-align: left;
+    font: 650 .85rem/1.2 var(--rp-font); cursor: pointer;
+    min-height: 40px; padding: 6px 10px; border-radius: var(--rp-radius-sm);
+    color: var(--rp-text); background: var(--rp-surface); border: 1px solid var(--rp-border);
+}
+.workflow-nav button:hover { background: var(--rp-mint-100); }
+.workflow-nav button:focus-visible { outline: 2px solid var(--rp-focus-ring); outline-offset: 2px; }
+.step-number {
+    display: grid; place-items: center; flex: 0 0 24px; height: 24px;
+    border-radius: 50%; background: var(--rp-mint-100); color: var(--rp-emerald-900);
+}
+.workflow-card, .deposit-card { padding: 18px 20px; margin: 0 0 12px; scroll-margin-top: calc(var(--rp-header-height) + 12px); }
+.workflow-card h2, .deposit-card h2 { margin: 0 0 10px; font-size: 1.11rem; color: var(--rp-emerald-950); }
+.workflow-card .card-header { margin-bottom: 11px; }
+.workflow-card .card-header h2 { margin: 0; }
+#contract-info .detail-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px 20px; }
+.detail-item { gap: 4px; }
+.detail-item label { font-size: .83rem; }
+.detail-item span { font-size: .92rem; }
+.deposit-metrics .detail-item span { font-size: 1.02rem; font-weight: 680; }
+.deposit-metrics .detail-item .metric-hint { font-size: .83rem; font-weight: 500; }
+.deposit-progress { margin-top: 12px; }
+.progress-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: .84rem; }
+.deposit-progress progress { display: block; width: 100%; height: 10px; accent-color: var(--rp-emerald-600); }
+.workflow-heading, .completed-receipt, .hold-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.workflow-heading { margin-bottom: 8px; }
+.workflow-heading h2 { margin: 0; }
+.completed-receipt { border: 1px solid var(--rp-border); border-radius: var(--rp-radius-sm); background: var(--rp-canvas); padding: 10px 12px; margin: 8px 0; }
+.completed-receipt div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.completed-receipt div span { font-variant-numeric: tabular-nums; }
+.hold-controls { justify-content: flex-start; align-items: end; margin: 9px 0; }
+.hold-controls .rp-contract-field { min-width: 17rem; }

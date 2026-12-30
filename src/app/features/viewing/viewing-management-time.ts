@@ -1,3 +1,5 @@
+import type { RoomHold } from './room-hold.model';
+
 const timeZone = 'Asia/Ho_Chi_Minh';
 const dateFormat = new Intl.DateTimeFormat('vi-VN', {
   weekday: 'long',
@@ -14,7 +16,18 @@ const timeFormat = new Intl.DateTimeFormat('vi-VN', {
 });
 
 export function viewingTimestamp(localDateTime: string): number {
-  return Date.parse(localDateTime + '+07:00');
+  return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(localDateTime) ? localDateTime : localDateTime + '+07:00');
+}
+
+export function isOnTimeApprovedHold(hold: Pick<RoomHold, 'status' | 'approvedAt' | 'expiresAt'>): boolean {
+  if (hold.status !== 'APPROVED' || !hold.approvedAt) return false;
+  const approved = viewingTimestamp(hold.approvedAt);
+  const deadline = viewingTimestamp(hold.expiresAt);
+  // Date.parse truncates fractions to milliseconds, but Property compares the full timestamp.
+  const subMilliseconds = (value: string) =>
+    Number((/\.(\d+)/.exec(value)?.[1] ?? '').padEnd(9, '0').slice(3, 9));
+  return approved < deadline ||
+    (approved === deadline && subMilliseconds(hold.approvedAt) < subMilliseconds(hold.expiresAt));
 }
 
 export function viewingDate(value: string): string {

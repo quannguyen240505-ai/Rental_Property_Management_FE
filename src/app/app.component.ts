@@ -19,10 +19,11 @@ import { NotificationService } from "./features/notifications/notification.servi
   imports: [RouterOutlet, AppHeaderComponent, AiAssistantComponent],
   template: `
     @if (showHeader()) {
-      <app-header (logoutRequested)="logout()" />
+      <app-header [workspace]="workspaceNavigation()" [class.workspace-header]="workspaceNavigation()" (logoutRequested)="logout()" />
     }
     <main
       class="app-main"
+      [class.app-main--workspace]="workspaceNavigation()"
       [class.app-main--auth]="isLoginPage()"
       [class.app-main--full-width]="isFullWidthPage()"
     >
@@ -99,6 +100,14 @@ export class AppComponent {
   /** Public landing keeps its guest header only until a session exists. */
   showHeader(): boolean {
     return !this.isLoginPage() && (!this.isPublicPage() || !!this.auth.token());
+  }
+
+  workspaceNavigation(): boolean {
+    const role = this.auth.role();
+    if (!this.auth.token() || (role !== "OWNER" && role !== "STAFF")) return false;
+    const path = this.currentUrl().split(/[?#]/)[0];
+    return ["/owner", "/staff", "/viewings/manage", "/payments", "/pricing", "/profile", "/notifications"]
+      .some((section) => path === section || path.startsWith(section + "/"));
   }
 
   isFullWidthPage(): boolean {

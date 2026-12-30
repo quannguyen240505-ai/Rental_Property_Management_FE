@@ -171,7 +171,13 @@
             <dl class="people">
               <div>
                 <dt>Khách hàng</dt>
-                <dd>{{ customerName(item) || 'Chưa có thông tin tên' }}</dd>
+                <dd>
+                  @if (customerName(item); as name) {
+                    {{ name }}
+                  } @else {
+                    <span class="customer-reference" [title]="item.customerId">Mã khách {{ item.customerId.slice(-6).toUpperCase() }}</span>
+                  }
+                </dd>
               </div>
               <div>
                 <dt>Người tiếp nhận</dt>
@@ -200,10 +206,10 @@
                   </p>
                 }
                 <p>
-                  Hạn giữ <time [attr.datetime]="hold.expiresAt">{{ dateTime(hold.expiresAt) }}</time>
+                  Hạn duyệt <time [attr.datetime]="hold.expiresAt">{{ dateTime(hold.expiresAt) }}</time>
                 </p>
                 @if (isPastHoldDeadline(hold)) {
-                  <p class="overdue">Đã qua hạn giữ. Trạng thái còn chờ xử lý.</p>
+                  <p class="overdue">Đã qua hạn giữ. Kiểm tra trạng thái trước khi tiếp tục.</p>
                 }
                 @if (canContinueToDeposit(hold)) {
                   <a

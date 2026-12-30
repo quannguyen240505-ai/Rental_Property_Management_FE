@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Tạo hợp đồng thuê</h1>
-      <p>Nhập thông tin để tạo hợp đồng thuê mới ở trạng thái DRAFT.</p>
+      <p>Chọn phòng, người thuê và điều khoản để tạo bản nháp.</p>
     </div>
 
     <a routerLink="/owner/contracts" class="back-btn"> Quay lại danh sách </a>
@@ -12,18 +12,21 @@
     class="create-card"
     (submit)="$event.preventDefault(); createContract()"
   >
-    <h2>Thông tin hợp đồng</h2>
-
-    <div class="form-grid">
+    <fieldset class="form-section">
+      <legend>Phòng và người thuê</legend>
+      <div class="form-grid">
       @if (linkedSelection()) {
-        <div class="form-field">
+        <div class="form-field linked-room">
           @if (linkedRoom(); as room) {
             <strong>Phòng {{ room.code }} — {{ room.title }}</strong>
+            @if (holdId) {
+              <a class="text-action" routerLink="/payments/deposit-receipts" [queryParams]="{ holdId }">Xem phiếu thu của lượt giữ</a>
+            }
           }
           @if (loadingSelection()) {
             <p role="status">Đang kiểm tra lượt giữ phòng…</p>
           }
-          <button type="button" (click)="reloadLinkedRoom()" [disabled]="saving() || loadingSelection()">
+          <button class="secondary-btn" type="button" (click)="reloadLinkedRoom()" [disabled]="saving() || loadingSelection()">
             Kiểm tra lại lượt giữ
           </button>
         </div>
@@ -47,27 +50,28 @@
           @for(t of tenants();track t.id){@if(!requiredCustomer ||
           t.userId===requiredCustomer){
           <option [value]="t.id">
-            {{t.fullName}} — {{t.phone || t.email}}
+            {{t.fullName}}{{ t.phone || t.email ? " — " + (t.phone || t.email) : "" }}
           </option>
           }}
         </select>
       </div>
       @if (!tenantsLoaded()) {
-        <button type="button" (click)="loadTenants()">Tải lại hồ sơ người thuê</button>
+        <button class="secondary-btn" type="button" (click)="loadTenants()">Tải lại hồ sơ người thuê</button>
       }
-      <details class="form-field">
+      <details class="form-field profile-details">
         <summary>Khách hàng chưa có hồ sơ người thuê?</summary>
         <label
-          >Tài khoản khách hàng<select name="user" [(ngModel)]="selectedUser">
+          >Tài khoản khách hàng<select name="user" [ngModel]="selectedUser" (ngModelChange)="selectUser($event)">
             <option value="">Chọn tài khoản</option>
             @for(u of users();track u.id){@if(!requiredCustomer ||
             u.id===requiredCustomer){
             <option [value]="u.id">
-              {{u.fullName}} — {{u.phone || u.email}}
+              {{u.fullName}}{{ u.phone || u.email ? " — " + (u.phone || u.email) : "" }}
             </option>
             }}
           </select></label
         ><button
+          class="secondary-btn"
           type="button"
           (click)="createTenant()"
           [disabled]="!selectedUser || saving() || loadingSelection() || creatingTenant() || !tenantsLoaded() || tenantProfileConflict() || (linkedSelection() && !roomId())"
@@ -78,15 +82,23 @@
       @if(selectionError()){
       <p role="alert" class="error-message">{{selectionError()}}</p>
       }
+      </div>
+    </fieldset>
+    <fieldset class="form-section">
+      <legend>Thời hạn và chi phí</legend>
+      <div class="form-grid">
       <div class="form-field">
         <label for="startDate">Ngày bắt đầu <span>*</span></label>
         <input
           id="startDate"
           type="date"
+          lang="vi-VN"
           required
+          [disabled]="saving()"
           [value]="startDate()"
           (input)="startDate.set($any($event.target).value)"
         />
+        @if (startDate()) { <small class="field-hint">{{ startDate() | date:"dd/MM/yyyy" }}</small> }
       </div>
 
       <div class="form-field">
@@ -94,11 +106,14 @@
         <input
           id="endDate"
           type="date"
+          lang="vi-VN"
           required
           [min]="startDate()"
+          [disabled]="saving()"
           [value]="endDate()"
           (input)="endDate.set($any($event.target).value)"
         />
+        @if (endDate()) { <small class="field-hint">{{ endDate() | date:"dd/MM/yyyy" }}</small> }
       </div>
 
       <div class="form-field">
@@ -112,7 +127,8 @@
           placeholder="Ví dụ: 3500000"
           name="rent"
           [ngModel]="rentAmount()"
-          (ngModelChange)="rentAmount.set($event)"
+          [disabled]="saving()"
+          (ngModelChange)="setRentAmount($event)"
         />
       </div>
 
@@ -129,15 +145,18 @@
           placeholder="Ví dụ: 7000000"
           name="deposit"
           [ngModel]="depositRequired()"
-          (ngModelChange)="depositRequired.set($event)"
+          [disabled]="saving()"
+          (ngModelChange)="setDepositRequired($event)"
         />
+        @if (usesMonthlyRentDeposit()) {
+          <small class="field-hint">Mặc định bằng một tháng tiền thuê. Có thể chỉnh theo thỏa thuận.</small>
+        } @else {
+          <button class="text-action" type="button" (click)="useMonthlyRentDeposit()"
+            [disabled]="saving() || rentAmount() === null">Dùng mức một tháng tiền thuê</button>
+        }
       </div>
-    </div>
-
-    <p class="form-note">
-      Chọn dữ liệu thực tế. Với phòng đã giữ, hợp đồng tự liên kết lượt giữ
-      phòng đã duyệt. Tiền VND có thể nhập 3.500.000 hoặc 3500000.
-    </p>
+      </div>
+    </fieldset>
 
     @if (errorMessage()) {
     <div class="error-message" role="alert">{{ errorMessage() }}</div>

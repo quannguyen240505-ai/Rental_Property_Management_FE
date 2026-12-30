@@ -5,6 +5,7 @@ import {
   RentalContract,
   CreateRentalContractRequest,
   DepositSummary,
+  AppliedDeposits,
   CheckoutRequest,
   CheckoutSettlement,
 } from "./rental.model";
@@ -37,6 +38,12 @@ export class RentalService {
   getDepositSummary(id: string) {
     return this.http.get<DepositSummary>(
       `${this.baseUrl}/${encodeURIComponent(id)}/deposit-summary`,
+    );
+  }
+
+  getAppliedDeposits(id: string) {
+    return this.http.get<AppliedDeposits>(
+      this.baseUrl + "/" + encodeURIComponent(id) + "/deposits",
     );
   }
 
