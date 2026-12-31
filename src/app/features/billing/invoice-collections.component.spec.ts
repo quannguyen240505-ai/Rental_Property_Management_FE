@@ -77,13 +77,16 @@ describe("Invoice collections", () => {
   });
 
   it("loads OWNER collection and keeps the collection status separate from invoice status", () => {
-    const { component, fixture, api } = setup("OWNER");
+    const blocked = { ...receipt, verificationDiscrepancyCode: "ACTUAL_RECEIPT_TIME_UNPROVEN" };
+    const { component, fixture, api } = setup("OWNER", { paymentCollections: vi.fn().mockReturnValue(of([blocked])) });
     expect(api.paymentCollections).toHaveBeenCalledWith(invoiceId);
-    expect(component.collections()).toEqual([receipt]);
+    expect(component.collections()).toEqual([blocked]);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain("Cần đối soát");
     expect(fixture.nativeElement.textContent).toContain("Đã phát hành");
-    expect(fixture.nativeElement.textContent).toContain("Chưa áp dụng ledger");
+    expect(fixture.nativeElement.textContent).toContain("RECONCILIATION_REQUIRED");
+    expect(fixture.nativeElement.textContent).toContain("Chưa có bằng chứng xác minh thời điểm thực nhận");
+    expect(fixture.nativeElement.textContent).toContain("Khoản thu chưa được áp dụng vào hóa đơn");
   });
 
   it("loads STAFF history and existing cash handover from the server when the invoice is reopened", () => {

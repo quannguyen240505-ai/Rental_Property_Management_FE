@@ -1,8 +1,9 @@
 <main class="settlement">
   <header><p class="eyebrow">QUẢN LÝ TÀI CHÍNH</p><h1>Quyết toán trả phòng</h1><p>Kiểm tra hóa đơn cuối kỳ, cọc đủ điều kiện và chứng từ thực tế trước khi kết thúc hợp đồng.</p><a class="finance-nav" routerLink="/owner/billing">← Hóa đơn & điện nước</a></header>
   @if (owner()) {
-  <section class="panel"><h2>1. Chọn hợp đồng</h2><app-contract-picker [value]="selected?.contract?.id ?? ''" [disabled]="busy()" (selection)="select($event)" />
+  <section class="panel"><h2>1. Chọn hợp đồng</h2><app-contract-picker [value]="selected?.contract?.id ?? ''" [disabled]="busy() || !!retry" (selection)="select($event)" />
     <button type="button" [disabled]="busy() || !selected" (click)="refresh()">Tải lại trạng thái</button>
+    @if (retry) { <p role="status">Yêu cầu xác nhận trước chưa rõ kết quả. Tải lại trạng thái để đối chiếu chứng từ.</p> }
     @if (checkout(); as c) { <p>Ngày trả phòng: <strong>{{ c.checkoutDate | date:"dd/MM/yyyy":"+0700" }}</strong> · Hợp đồng: {{ label(c.contractStatus) }}</p> }
   </section>
   @if (error()) { <p role="alert" class="error">{{ error() }}</p> }

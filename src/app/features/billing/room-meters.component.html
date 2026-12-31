@@ -27,7 +27,7 @@
           <tr>
             <th scope="col">Loại công tơ</th><th scope="col">Số sê-ri</th>
             <th scope="col">Ngày lắp đặt</th><th scope="col">Trạng thái</th>
-            <th scope="col">Chỉ số gần nhất</th>
+            <th scope="col">Chỉ số mới nhất</th><th scope="col">Chỉ số đã xác minh gần nhất</th>
           </tr>
         </thead>
         <tbody>
@@ -37,10 +37,17 @@
               <td>{{ meter.installedAt | date: "dd/MM/yyyy HH:mm" : "+0700" }}</td>
               <td>{{ isCurrentMeter(meter.id) ? "Đang sử dụng" : "Đã thay thế" }}</td>
               <td>
-                @if (latestReading(meter.id); as last) {
+                @if (latestCurrentReading(meter.id); as last) {
                   {{ last.value | number: "1.0-3" }} · {{ labels[last.status] }}
                 } @else {
                   Chưa ghi chỉ số
+                }
+              </td>
+              <td>
+                @if (latestVerifiedReading(meter.id); as verified) {
+                  {{ verified.value | number: "1.0-3" }} · {{ verified.measuredAt | date: "dd/MM/yyyy HH:mm" : "+0700" }}
+                } @else {
+                  Chưa có chỉ số đã xác minh
                 }
               </td>
             </tr>

@@ -191,9 +191,15 @@ export class RoomMetersComponent {
       Date.parse(item.installedAt) > Date.parse(meter.installedAt));
   }
 
-  latestReading(meterId: string): RentalMeterReading | undefined {
+  latestCurrentReading(meterId: string): RentalMeterReading | undefined {
     const readings = this.history()?.readings ?? [];
     return readings.find((reading) => reading.meterId === meterId && reading.current);
+  }
+
+  latestVerifiedReading(meterId: string): RentalMeterReading | undefined {
+    return this.history()?.readings.find((reading) =>
+      reading.meterId === meterId && reading.current && reading.status === "VERIFIED",
+    );
   }
 
   private vietnamInstant(value: string) {

@@ -12,7 +12,7 @@ import { CheckoutSettlement } from '../rental/rental.model';
 import { BillingService } from './billing.service';
 import { Invoice } from './billing.models';
 import { formatVnd, VndMoneyDirective } from '../../shared/vnd-money.directive';
-import { Confirmation, Deduction, Draft, Execution, Ledger, PaymentProof, Preview, actualTime, pendingObligation, validVnd } from './settlement.models';
+import { Deduction, Draft, Execution, Ledger, PaymentProof, PendingConfirmation, Preview, actualTime, confirmationOutcome, pendingObligation, sameSettlement, validVnd } from './settlement.models';
 import { SettlementService } from './settlement.service';
 @Component({ selector: 'app-settlement', standalone: true, imports: [DatePipe, FormsModule, RouterLink, VndMoneyDirective, ContractPickerComponent], templateUrl: './settlement.component.html', styleUrls: ['./settlement.component.css', './finance-navigation.css'] })
 export class SettlementComponent {
@@ -32,7 +32,7 @@ export class SettlementComponent {
   deductions: Deduction[] = []; period = 1; finalInvoiceId = ''; noDuplicate = false;
   reference = ''; receivedAt = ''; method: 'CASH' | 'BANK_TRANSFER' = 'BANK_TRANSFER'; actualConfirmed = false;
   terminalConfirmed = false; draftMissing = false; dirty = false;
-  retry: Confirmation | null = null;
+  retry: PendingConfirmation | null = null;
   status() { return this.state()?.status ?? this.draft()?.status ?? ''; }
   label(status: string | undefined): string {
     const labels: Record<string, string> = {
@@ -51,7 +51,7 @@ export class SettlementComponent {
   resetPreview() { this.preview.set(null); this.noDuplicate = false; }
   editDeductions() { this.dirty = true; this.resetPreview(); }
   select(row: ContractSelection | null) {
-    if (this.busy() || !this.owner()) return;
+    if (this.busy() || !this.owner() || this.retry) return;
     this.selected = row; this.checkout.set(null); this.draft.set(null); this.state.set(null); this.ledger.set(null); this.proof.set(null);
     this.deductions = []; this.draftMissing = false; this.dirty = false; this.resetPreview(); this.invoices.set([]); this.finalInvoiceId = ''; this.period = 1;
     this.clearEvidence(); this.terminalConfirmed = false; this.error.set(''); this.notice.set('');
@@ -87,8 +87,7 @@ export class SettlementComponent {
       return this.api.progress(plan.settlementId).pipe(
         map(progress => {
           const { billing, payment } = progress;
-          if (billing.settlementId !== plan.settlementId || (payment &&
-            (payment.settlementId !== plan.settlementId || payment.contractId !== id || payment.checkoutId !== plan.checkoutId))) {
+          if (!sameSettlement(billing, plan) || (payment && !sameSettlement(payment, plan))) {
             throw new Error('SETTLEMENT_PROGRESS_IDENTITY_MISMATCH');
           }
           return { ...result, progress, progressFailed: false };
@@ -106,9 +105,7 @@ export class SettlementComponent {
         const { billing, payment } = result.progress;
         this.ledger.set(billing);
         this.proof.set(payment);
-        const retry = this.retry;
-        const confirmed = retry?.obligation === 'REFUND' ? payment?.refundStatus : payment?.additionalPaymentStatus;
-        if (retry && confirmed === 'CONFIRMED') this.clearEvidence();
+        if (this.retry) this.reconcileConfirmation(payment);
       }
     });
   }
@@ -147,14 +144,32 @@ export class SettlementComponent {
     this.run(this.api.advance(s.plan.settlementId), v => { this.ledger.set(v.billing); this.proof.set(v.payment); this.notice.set('Đã đối soát ledger và nghĩa vụ Payment.'); });
   }
   clearEvidence() { this.reference = ''; this.receivedAt = ''; this.actualConfirmed = false; this.retry = null; }
+  private reconcileConfirmation(proof: PaymentProof | null) {
+    if (!this.retry) return;
+    const outcome = confirmationOutcome(this.retry, proof);
+    if (outcome === 'unresolved') {
+      this.notice.set('Chưa đủ bằng chứng để xác nhận kết quả của yêu cầu trước.');
+      return;
+    }
+    this.clearEvidence();
+    this.notice.set(outcome === 'matched'
+      ? 'Đã đối chiếu chứng từ Payment khớp với yêu cầu trước.'
+      : 'Payment đã xác nhận chứng từ bằng một yêu cầu khác.');
+  }
   confirmPayment() {
-    const s = this.state(), obligation = this.obligation(); if (!s || !obligation || !this.actualConfirmed) return;
+    const s = this.state(), obligation = this.obligation(); if (this.busy() || !this.owner() || !s || !obligation || !this.actualConfirmed) return;
     const actualAt = actualTime(this.receivedAt), reference = this.reference.trim(), amount = this.amount();
     if (!actualAt || !reference || reference.length > 255 || !validVnd(amount) || amount <= 0) { this.error.set('Nhập chứng từ và thời điểm thực giao dịch hợp lệ (giờ Việt Nam).'); return; }
     const payload = { obligation, amount, method: this.method, evidenceReference: reference, actualAt };
-    if (this.retry && (this.retry.obligation !== obligation || this.retry.amount !== amount || this.retry.method !== this.method || this.retry.evidenceReference !== reference || this.retry.actualAt !== actualAt)) { this.error.set('Yêu cầu trước chưa rõ kết quả. Đối soát trước khi sửa chứng từ.'); return; }
-    this.retry ??= { ...payload, operationId: crypto.randomUUID() };
-    this.run(this.api.confirm(s.plan.settlementId, this.retry), proof => { this.proof.set(proof); this.clearEvidence(); this.notice.set('Payment đã trả chứng từ xác nhận. Tiếp tục đối soát ledger.'); });
+    const pending = this.retry;
+    const previous = pending?.request;
+    if (pending && previous && (!sameSettlement(pending.identity, s.plan) || previous.obligation !== obligation || previous.amount !== amount || previous.method !== this.method || previous.evidenceReference !== reference || previous.actualAt !== actualAt)) { this.error.set('Yêu cầu trước chưa rõ kết quả. Đối soát trước khi sửa chứng từ.'); return; }
+    this.retry ??= { identity: { settlementId: s.plan.settlementId, checkoutId: s.plan.checkoutId, contractId: s.plan.contractId }, request: { ...payload, operationId: crypto.randomUUID() } };
+    this.proof.set(null);
+    this.run(this.api.confirm(s.plan.settlementId, this.retry.request), proof => {
+      if (proof && sameSettlement(proof, s.plan)) this.proof.set(proof);
+      this.reconcileConfirmation(proof);
+    });
   }
   finish(command: 'complete' | 'cancel') {
     const s = this.state(); if (!s || !this.terminalConfirmed) return;
