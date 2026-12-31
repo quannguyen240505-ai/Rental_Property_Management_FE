@@ -19,7 +19,7 @@ import { DemoDataService, TenantProfile } from "./demo-data.service";
 import { RoomItem } from "../features/rooms/room.model";
 export interface ContractSelection {
   contract: RentalContract;
-  tenant: TenantProfile;
+  tenant: TenantProfile | null;
   room: RoomItem;
 }
 @Component({
@@ -28,8 +28,7 @@ export interface ContractSelection {
   imports: [DatePipe, FormsModule],
   template: `
     <label
-      >Hợp đồng và người thuê<select
-        aria-label="Hợp đồng và người thuê"
+      >{{ showTenant ? "Hợp đồng và người thuê" : "Hợp đồng" }}<select
         [ngModel]="value"
         (ngModelChange)="choose($event)"
         [disabled]="disabled || loading()"
@@ -39,7 +38,7 @@ export interface ContractSelection {
         </option>
         @for (row of visible(); track row.contract.id) {
           <option [value]="row.contract.id">
-            {{ row.room.code }} — {{ row.tenant.fullName }} —
+            {{ row.room.code }} — @if (row.tenant; as tenant) { {{ tenant.fullName }} — }
             {{ row.contract.startDate | date: "dd/MM/yyyy" }} → {{ row.contract.endDate | date: "dd/MM/yyyy" }} ({{
               statusLabels[row.contract.status] || "Chưa rõ trạng thái"
             }})
@@ -77,6 +76,7 @@ export class ContractPickerComponent implements OnInit {
   @Input() disabled = false;
   @Input() value = "";
   @Input() activeOnly = false;
+  @Input() showTenant = true;
   @Output() selection = new EventEmitter<ContractSelection | null>();
   readonly rows = signal<ContractSelection[]>([]);
   readonly loading = signal(false);
@@ -114,7 +114,7 @@ export class ContractPickerComponent implements OnInit {
                 contracts.map((contract) =>
                   forkJoin({
                     room: this.rooms.getById(contract.roomId),
-                    tenant: this.data.tenant(contract.tenantProfileId),
+                    tenant: this.showTenant ? this.data.tenant(contract.tenantProfileId) : of(null),
                   }).pipe(
                     map(({ room, tenant }) => ({ contract, room, tenant })),
                     catchError(() => of(null)),

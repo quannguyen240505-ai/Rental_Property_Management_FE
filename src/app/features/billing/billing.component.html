@@ -182,7 +182,7 @@
       <h2>Hóa đơn kỳ thuê</h2>
       <fieldset class="fields" [disabled]="busy()">
         <app-contract-picker [value]="rentalPeriod.contractId"
-          [disabled]="busy()" (selection)="selectRentalContract($event)" />
+          [disabled]="busy()" [showTenant]="!isStaff()" (selection)="selectRentalContract($event)" />
         <label>Số kỳ thuê
           <input type="number" min="1" max="1200" step="1" [(ngModel)]="rentalPeriod.periodNumber"
             (ngModelChange)="resetRentalContext()" />

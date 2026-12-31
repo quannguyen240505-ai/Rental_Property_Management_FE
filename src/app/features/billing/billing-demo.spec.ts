@@ -1,5 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
+import { provideRouter } from "@angular/router";
 import { of, throwError } from "rxjs";
 import { vi } from "vitest";
 import { BillingComponent } from "./billing.component";
@@ -39,6 +40,7 @@ describe("Billing financial regression", () => {
         { provide: BillingService, useValue: api },
         { provide: AuthService, useValue: { role, userId: () => id } },
         provideHttpClient(),
+        provideRouter([]),
       ],
     });
     c = TestBed.createComponent(BillingComponent).componentInstance;
