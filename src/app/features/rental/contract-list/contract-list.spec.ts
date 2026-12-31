@@ -2,6 +2,9 @@ import { provideHttpClient } from "@angular/common/http";
 import { provideHttpClientTesting } from "@angular/common/http/testing";
 
 import { TestBed } from "@angular/core/testing";
+import { provideRouter } from "@angular/router";
+import { DemoDataService } from "../../../shared/demo-data.service";
+import { RoomService } from "../../rooms/room.service";
 import { of, Subject, throwError } from "rxjs";
 import { vi } from "vitest";
 
@@ -34,16 +37,15 @@ describe("ContractList", () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: RoomService, useValue: { getById: () => of({ code: "QA303", title: "Fixture" }) } },
+        { provide: DemoDataService, useValue: { tenant: () => of({ fullName: "Fixture" }) } },
         {
           provide: RentalService,
           useValue: { getContracts },
         },
       ],
-    })
-      .overrideComponent(ContractList, {
-        set: { template: "" },
-      })
-      .compileComponents();
+    }).compileComponents();
 
     const fixture = TestBed.createComponent(ContractList);
     component = fixture.componentInstance;
@@ -60,6 +62,20 @@ describe("ContractList", () => {
     expect(component.contracts()).toEqual(mockContracts);
     expect(component.loading()).toBe(false);
     expect(component.errorMessage()).toBe("");
+  });
+
+  it("renders the same Vietnamese dates after reloading API data", () => {
+    const apiResponse = [{ ...mockContracts[0], startDate: "2026-11-01", endDate: "2027-05-01" }];
+    getContracts.mockImplementation(() => of(JSON.parse(JSON.stringify(apiResponse))));
+    for (const attempt of [1, 2]) {
+      const fixture = TestBed.createComponent(ContractList);
+      fixture.detectChanges();
+      const content: string = fixture.nativeElement.textContent;
+      expect(content).toContain("01/11/2026");
+      expect(content).toContain("01/05/2027");
+      expect(getContracts).toHaveBeenCalledTimes(attempt);
+      fixture.destroy();
+    }
   });
 
   it("should handle 401 unauthorized error", () => {

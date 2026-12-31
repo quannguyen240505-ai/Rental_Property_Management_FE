@@ -22,6 +22,15 @@ describe("ContractDetail", () => {
   let rentalService: {
     getContractById: ReturnType<typeof vi.fn>;
     getAppliedDeposits: ReturnType<typeof vi.fn>;
+    updateDraft: ReturnType<typeof vi.fn>;
+    cancelDraft: ReturnType<typeof vi.fn>;
+    previewApplicableFees: ReturnType<typeof vi.fn>;
+    confirmApplicableFees: ReturnType<typeof vi.fn>;
+    getOccupancy: ReturnType<typeof vi.fn>;
+    recordOccupancy: ReturnType<typeof vi.fn>;
+    closeOccupancy: ReturnType<typeof vi.fn>;
+    getBillingPeriods: ReturnType<typeof vi.fn>;
+    certifyBillingContext: ReturnType<typeof vi.fn>;
     activateContract: ReturnType<typeof vi.fn>;
     applyDeposit: ReturnType<typeof vi.fn>;
     checkoutContract: ReturnType<typeof vi.fn>;
@@ -37,6 +46,7 @@ describe("ContractDetail", () => {
     endDate: "2027-12-01",
     rentAmount: 3500000,
     depositRequired: 7000000,
+    version: 0,
   };
 
   const mockDeposit: DepositSummary = {
@@ -63,6 +73,68 @@ describe("ContractDetail", () => {
     rentalService = {
       getContractById: vi.fn().mockReturnValue(of(mockContract)),
       getAppliedDeposits: vi.fn().mockReturnValue(of({ summary: mockDeposit, receipts: [] })),
+      updateDraft: vi.fn().mockReturnValue(of({ ...mockContract, version: 1 })),
+      cancelDraft: vi.fn().mockReturnValue(of({ ...mockContract, status: "CANCELLED", version: 1 })),
+      previewApplicableFees: vi.fn().mockReturnValue(of({
+        contractId: "contract-1",
+        propertyId: "property-1",
+        effectiveDate: "2026-12-01",
+        currency: "VND",
+        applicableFees: ["ELECTRICITY", "WATER"],
+        applicableFeesVersion: 0,
+        applicableFeesFingerprint: "abc123fingerprint",
+        policy: {
+          policyId: "policy-1",
+          version: 2,
+          effectiveFrom: "2026-11-01",
+          effectiveTo: null,
+          changeReason: "Initial pricing",
+          items: [
+            { chargeCode: "ELECTRICITY", lineType: "ELECTRICITY", description: "Điện", unit: "KWH", unitPrice: 3500 },
+            { chargeCode: "WATER", lineType: "WATER", description: "Nước", unit: "M3", unitPrice: 20000 },
+          ],
+        },
+      })),
+      confirmApplicableFees: vi.fn().mockReturnValue(of({
+        contractId: "contract-1",
+        propertyId: "property-1",
+        effectiveDate: "2026-12-01",
+        currency: "VND",
+        applicableFees: ["ELECTRICITY", "WATER"],
+        applicableFeesVersion: 1,
+        applicableFeesFingerprint: "abc123fingerprint",
+        policy: {
+          policyId: "policy-1",
+          version: 2,
+          effectiveFrom: "2026-11-01",
+          effectiveTo: null,
+          changeReason: "Initial pricing",
+          items: [],
+        },
+      })),
+      getOccupancy: vi.fn().mockReturnValue(of([])),
+      recordOccupancy: vi.fn().mockReturnValue(of({
+        intervalId: "occ-1",
+        occupantId: "customer-1",
+        primary: true,
+        occupiedFrom: "2026-12-01",
+        occupiedToExclusive: null,
+      })),
+      closeOccupancy: vi.fn().mockReturnValue(of({
+        intervalId: "occ-1",
+        occupantId: "customer-1",
+        primary: true,
+        occupiedFrom: "2026-12-01",
+        occupiedToExclusive: "2027-02-01",
+      })),
+      getBillingPeriods: vi.fn().mockReturnValue(of([])),
+      certifyBillingContext: vi.fn().mockReturnValue(of({
+        contractId: "contract-1",
+        periodNumber: 1,
+        periodStart: "2026-12-01",
+        periodEndExclusive: "2027-01-01",
+        occupancyCertified: true,
+      })),
       activateContract: vi
         .fn()
         .mockReturnValue(of({ ...mockContract, status: "ACTIVE" })),
@@ -303,5 +375,241 @@ describe("ContractDetail", () => {
 
     expect(rentalService.getSettlement).toHaveBeenCalledWith("contract-1");
     expect(component.settlement()).toEqual(mockSettlement);
+  });
+
+  describe("Phase 2 safe DRAFT management", () => {
+    const emptyDeposit: DepositSummary = {
+      contractId: "contract-1",
+      depositRequired: 7000000,
+      depositApplied: 0,
+      depositRemaining: 7000000,
+    };
+
+    it("edits an eligible DRAFT with dd/MM/yyyy parsed to ISO and expectedVersion", () => {
+      component.contract.set({ ...mockContract, version: 2 });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      const updated = {
+        ...mockContract,
+        startDate: "2026-11-01",
+        endDate: "2027-05-01",
+        rentAmount: 4000000,
+        depositRequired: 4000000,
+        version: 3,
+      };
+      rentalService.updateDraft.mockReturnValue(of(updated));
+
+      component.openDraftEdit();
+      component.editStartDate.set("01/11/2026");
+      component.editEndDate.set("01/05/2027");
+      component.editRentAmount.set("4000000");
+      component.editDepositRequired.set("4000000");
+      component.saveDraftEdit();
+
+      expect(rentalService.updateDraft).toHaveBeenCalledExactlyOnceWith("contract-1", {
+        expectedVersion: 2,
+        startDate: "2026-11-01",
+        endDate: "2027-05-01",
+        rentAmount: 4000000,
+        depositRequired: 4000000,
+      });
+      expect(component.contract()?.startDate).toBe("2026-11-01");
+      expect(component.contract()?.endDate).toBe("2027-05-01");
+      expect(component.contract()?.version).toBe(3);
+      expect(component.editingDraft()).toBe(false);
+      confirm.mockRestore();
+    });
+
+    it("cancels an eligible DRAFT with confirmation and expectedVersion", () => {
+      component.contract.set({ ...mockContract, version: 1 });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+      component.cancelDraft();
+
+      expect(rentalService.cancelDraft).toHaveBeenCalledExactlyOnceWith("contract-1", {
+        expectedVersion: 1,
+      });
+      expect(component.contract()?.status).toBe("CANCELLED");
+      expect(component.draftSuccess()).not.toBe("");
+      confirm.mockRestore();
+    });
+
+    it("blocks edit and cancel for hold-linked DRAFT and applied-deposit DRAFT", () => {
+      component.contract.set({ ...mockContract, holdId: "hold-1" });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+      expect(component.draftActionBlock()).toContain("Hold");
+      component.openDraftEdit();
+      component.cancelDraft();
+      expect(rentalService.updateDraft).not.toHaveBeenCalled();
+      expect(rentalService.cancelDraft).not.toHaveBeenCalled();
+
+      component.contract.set({ ...mockContract, holdId: null });
+      component.depositSummary.set(mockDeposit);
+      expect(component.draftActionBlock()).toContain("tiền cọc");
+      component.cancelDraft();
+      expect(rentalService.cancelDraft).not.toHaveBeenCalled();
+    });
+
+    it("blocks edit when applicable fees are confirmed", () => {
+      component.contract.set({ ...mockContract, applicableFeesStatus: "CONFIRMED" });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+
+      expect(component.draftEditBlock()).toContain("phí áp dụng");
+      expect(component.draftActionBlock()).toBe("");
+    });
+
+    it("refreshes contract and shows Vietnamese message on version conflict without retrying", () => {
+      component.contract.set({ ...mockContract, version: 0 });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      rentalService.cancelDraft.mockReturnValue(
+        throwError(() => ({ status: 409, error: { message: "CONTRACT_VERSION_CONFLICT" } })),
+      );
+      rentalService.getContractById.mockReturnValue(of({ ...mockContract, version: 1 }));
+
+      component.cancelDraft();
+
+      expect(rentalService.cancelDraft).toHaveBeenCalledOnce();
+      expect(rentalService.getContractById).toHaveBeenCalledWith("contract-1");
+      expect(component.draftError()).toContain("thay đổi bởi thao tác khác");
+      expect(component.contract()?.version).toBe(1);
+      confirm.mockRestore();
+    });
+
+    it("does not re-POST on timeout and refreshes contract state", () => {
+      component.contract.set({ ...mockContract, version: 0 });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      rentalService.cancelDraft.mockReturnValue(throwError(() => ({ status: 0, error: null })));
+      rentalService.getContractById.mockReturnValue(of({ ...mockContract, status: "CANCELLED", version: 1 }));
+
+      component.cancelDraft();
+
+      expect(rentalService.cancelDraft).toHaveBeenCalledOnce();
+      expect(rentalService.getContractById).toHaveBeenCalledWith("contract-1");
+      expect(component.draftError()).toContain("Chưa xác định được kết quả");
+      expect(component.contract()?.status).toBe("CANCELLED");
+      confirm.mockRestore();
+    });
+  });
+
+  describe("Applicable Fees, Activation reasons, Occupancy & Billing Certification", () => {
+    it("previews and confirms applicable fees with exact version, fingerprint, and policy metadata", () => {
+      component.contract.set({ ...mockContract, applicableFeesStatus: "UNSPECIFIED" });
+      component.depositSummary.set(mockDeposit);
+      expect(component.activationBlock()).toContain("phí áp dụng");
+
+      component.previewApplicableFees();
+      expect(rentalService.previewApplicableFees).toHaveBeenCalledExactlyOnceWith(
+        "contract-1",
+        ["ELECTRICITY", "WATER"],
+      );
+      expect(component.feesPreview()?.policy.version).toBe(2);
+
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      rentalService.getContractById.mockReturnValue(of({
+        ...mockContract,
+        applicableFees: ["ELECTRICITY", "WATER"],
+        applicableFeesStatus: "CONFIRMED",
+        applicableFeesVersion: 1,
+        applicableFeesFingerprint: "abc123fingerprint",
+      }));
+
+      component.confirmApplicableFees();
+
+      expect(rentalService.confirmApplicableFees).toHaveBeenCalledExactlyOnceWith("contract-1", {
+        applicableFees: ["ELECTRICITY", "WATER"],
+        expectedFeesVersion: 0,
+        expectedFeesFingerprint: "abc123fingerprint",
+        policyId: "policy-1",
+        policyVersion: 2,
+      });
+      expect(component.contract()?.applicableFeesStatus).toBe("CONFIRMED");
+      expect(component.activationBlock()).toBe("");
+      confirm.mockRestore();
+    });
+
+    it("clears stale preview when pricing policy changes before confirm (409 PRICING_PREVIEW_CHANGED)", () => {
+      component.contract.set({ ...mockContract, applicableFeesStatus: "UNSPECIFIED" });
+      component.previewApplicableFees();
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      rentalService.confirmApplicableFees.mockReturnValue(
+        throwError(() => ({ status: 409, error: { message: "PRICING_PREVIEW_CHANGED" } })),
+      );
+
+      component.confirmApplicableFees();
+
+      expect(component.feesPreview()).toBeNull();
+      expect(component.feesError()).toContain("đã thay đổi trước khi xác nhận");
+      confirm.mockRestore();
+    });
+
+    it("shows clear Vietnamese reason when activation returns APPLICABLE_FEES_NOT_CONFIRMED", () => {
+      component.contract.set({ ...mockContract, applicableFeesStatus: "CONFIRMED" });
+      component.depositSummary.set(mockDeposit);
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      rentalService.activateContract.mockReturnValue(
+        throwError(() => ({ status: 409, error: { message: "APPLICABLE_FEES_NOT_CONFIRMED" } })),
+      );
+
+      component.activateContract();
+
+      expect(component.activateError()).toContain("APPLICABLE_FEES_NOT_CONFIRMED");
+      confirm.mockRestore();
+    });
+
+    it("records and closes occupancy intervals using dd/MM/yyyy parsed to ISO", () => {
+      component.contract.set({ ...mockContract, status: "ACTIVE" });
+      component.tenantUserId.set("customer-1");
+      component.occupancyRole.set("primary");
+      component.occupancyFrom.set("01/12/2026");
+
+      component.recordOccupancy();
+
+      expect(rentalService.recordOccupancy).toHaveBeenCalledExactlyOnceWith("contract-1", {
+        occupantId: "customer-1",
+        primary: true,
+        occupiedFrom: "2026-12-01",
+        occupiedToExclusive: null,
+      });
+
+      component.startCloseOccupancy("occ-1");
+      component.closeDateInput.set("01/02/2027");
+      component.submitCloseOccupancy("occ-1");
+
+      expect(rentalService.closeOccupancy).toHaveBeenCalledExactlyOnceWith(
+        "contract-1",
+        "occ-1",
+        "2027-02-01",
+      );
+    });
+
+    it("certifies an eligible billing period and surfaces backend error if ineligible", () => {
+      component.contract.set({ ...mockContract, status: "ACTIVE" });
+      component.certificationNote.set("Đã xác minh thực tế");
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+      component.certifyBillingPeriod(1);
+
+      expect(rentalService.certifyBillingContext).toHaveBeenCalledExactlyOnceWith("contract-1", 1, {
+        confirmed: true,
+        certificationNote: "Đã xác minh thực tế",
+      });
+      expect(component.certifySuccess()).toContain("#1");
+
+      rentalService.certifyBillingContext.mockReturnValue(
+        throwError(() => ({ status: 409, error: { message: "Billing period has not ended yet" } })),
+      );
+      component.certifyBillingPeriod(2);
+      expect(component.certifyError()).toContain("Billing period has not ended yet");
+      confirm.mockRestore();
+    });
   });
 });

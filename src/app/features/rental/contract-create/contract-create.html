@@ -89,31 +89,34 @@
       <div class="form-grid">
       <div class="form-field">
         <label for="startDate">Ngày bắt đầu <span>*</span></label>
-        <input
-          id="startDate"
-          type="date"
-          lang="vi-VN"
-          required
-          [disabled]="saving()"
-          [value]="startDate()"
-          (input)="startDate.set($any($event.target).value)"
-        />
-        @if (startDate()) { <small class="field-hint">{{ startDate() | date:"dd/MM/yyyy" }}</small> }
+        <input id="startDate" type="text" placeholder="dd/MM/yyyy"
+          required [disabled]="saving()" [value]="startDate()"
+          (input)="startDate.set($any($event.target).value)" />
+        @if (hasNativeDatePicker) {
+          <div class="date-picker-control">
+            <input #startDatePicker type="date" lang="vi-VN" tabindex="-1" aria-hidden="true"
+              [value]="parseDate(startDate()) ?? ''"
+              (change)="startDate.set(formatDate(startDatePicker.value))" />
+            <button type="button" class="text-action" [disabled]="saving()"
+              (click)="startDatePicker.showPicker()">Chọn ngày bắt đầu</button>
+          </div>
+        }
       </div>
 
       <div class="form-field">
         <label for="endDate">Ngày kết thúc <span>*</span></label>
-        <input
-          id="endDate"
-          type="date"
-          lang="vi-VN"
-          required
-          [min]="startDate()"
-          [disabled]="saving()"
-          [value]="endDate()"
-          (input)="endDate.set($any($event.target).value)"
-        />
-        @if (endDate()) { <small class="field-hint">{{ endDate() | date:"dd/MM/yyyy" }}</small> }
+        <input id="endDate" type="text" placeholder="dd/MM/yyyy"
+          required [disabled]="saving()" [value]="endDate()"
+          (input)="endDate.set($any($event.target).value)" />
+        @if (hasNativeDatePicker) {
+          <div class="date-picker-control">
+            <input #endDatePicker type="date" lang="vi-VN" tabindex="-1" aria-hidden="true"
+              [value]="parseDate(endDate()) ?? ''" [min]="parseDate(startDate()) ?? ''"
+              (change)="endDate.set(formatDate(endDatePicker.value))" />
+            <button type="button" class="text-action" [disabled]="saving()"
+              (click)="endDatePicker.showPicker()">Chọn ngày kết thúc</button>
+          </div>
+        }
       </div>
 
       <div class="form-field">

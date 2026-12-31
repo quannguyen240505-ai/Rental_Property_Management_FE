@@ -6,15 +6,108 @@ export interface RentalContract {
   roomId: string;
   tenantProfileId: string;
   holdId?: string | null;
+  creationRequestId?: string | null;
   status: RentalContractStatus;
+  startDate: string;
+  endDate: string;
+  rentAmount: number;
+  depositRequired: number;
+  version?: number | null;
+  applicableFees?: string[] | null;
+  applicableFeesStatus?: string;
+  applicableFeesVersion?: number;
+  applicableFeesFingerprint?: string | null;
+}
+
+export interface ApplicableFeePolicyItem {
+  chargeCode: string;
+  lineType: string;
+  description: string;
+  unit: string;
+  unitPrice: number;
+}
+
+export interface ApplicableFeePolicy {
+  policyId: string;
+  version: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  items: ApplicableFeePolicyItem[];
+  changeReason: string | null;
+}
+
+export interface ApplicableFeesPreview {
+  contractId: string;
+  propertyId: string;
+  effectiveDate: string;
+  currency: string;
+  applicableFees: string[];
+  applicableFeesVersion: number;
+  applicableFeesFingerprint: string;
+  policy: ApplicableFeePolicy;
+}
+
+export interface ConfirmApplicableFeesRequest {
+  applicableFees: string[];
+  expectedFeesVersion: number;
+  expectedFeesFingerprint: string;
+  policyId: string;
+  policyVersion: number;
+}
+
+export interface OccupancyIntervalRecord {
+  intervalId: string;
+  occupantId: string;
+  primary: boolean;
+  occupiedFrom: string;
+  occupiedToExclusive: string | null;
+}
+
+export interface RecordOccupancyRequest {
+  occupantId: string;
+  primary: boolean;
+  occupiedFrom: string;
+  occupiedToExclusive: string | null;
+}
+
+export interface BillingPeriodRecord {
+  contractId: string;
+  periodNumber: number;
+  periodStart: string;
+  periodEndExclusive: string;
+  rentAmount: number;
+  termsVersion: number;
+  occupancyCertified: boolean;
+}
+
+export interface CertifyOccupancyRequest {
+  confirmed: boolean;
+  certificationNote: string | null;
+}
+
+export interface OccupancyCertificationResponse {
+  contractId: string;
+  periodNumber: number;
+  periodStart: string;
+  periodEndExclusive: string;
+  occupancyCertified: boolean;
+}
+
+export interface UpdateDraftContractRequest {
+  expectedVersion: number;
   startDate: string;
   endDate: string;
   rentAmount: number;
   depositRequired: number;
 }
 
+export interface CancelDraftContractRequest {
+  expectedVersion: number;
+}
+
 export interface CreateRentalContractRequest {
   holdId?: string | null;
+  creationRequestId?: string;
   roomId: string;
   tenantProfileId: string;
   startDate: string;

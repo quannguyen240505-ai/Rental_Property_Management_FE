@@ -9,7 +9,7 @@ import { vi } from "vitest";
 
 import { ContractCreate } from "./contract-create";
 import { RentalService } from "../rental.service";
-import { RentalContract } from "../rental.model";
+import { CreateRentalContractRequest, RentalContract } from "../rental.model";
 import { DemoDataService } from "../../../shared/demo-data.service";
 
 describe("ContractCreate", () => {
@@ -39,14 +39,15 @@ describe("ContractCreate", () => {
     component.tenants.set([{ id: tenantId, userId: null, fullName: "QA", phone: "", email: "" }]);
     component.roomId.set(roomId);
     component.tenantProfileId.set(tenantId);
-    component.startDate.set("2026-12-01");
-    component.endDate.set("2027-12-01");
+    component.startDate.set("01/12/2026");
+    component.endDate.set("01/12/2027");
     component.rentAmount.set(3500000);
     component.depositRequired.set(7000000);
   }
 
   beforeEach(async () => {
-    createContractMock = vi.fn().mockReturnValue(of(mockContract));
+    createContractMock = vi.fn((request: CreateRentalContractRequest) =>
+      of({ ...mockContract, ...request }));
     navigateMock = vi.fn().mockResolvedValue(true);
     contractsMock = vi.fn().mockReturnValue(of([]));
     eligibilityMock = vi.fn().mockReturnValue(of({
@@ -118,7 +119,7 @@ describe("ContractCreate", () => {
 
   it("should reject end date before start date", () => {
     fillValidForm();
-    component.endDate.set("2026-11-30");
+    component.endDate.set("30/11/2026");
 
     component.createContract();
 
@@ -158,6 +159,7 @@ describe("ContractCreate", () => {
       endDate: "2027-12-01",
       rentAmount: 3500000,
       depositRequired: 7000000,
+      creationRequestId: expect.stringMatching(/^[\da-f-]{36}$/i),
     });
 
     expect(navigateMock).toHaveBeenCalledWith(["/owner/contracts", contractId]);
@@ -176,12 +178,43 @@ describe("ContractCreate", () => {
     expect(component.saving()).toBe(false);
   });
 
-  it("opens a matching DRAFT before trying a direct POST", () => {
+  it.each([
+    ["dates", { startDate: "2024-12-01", endDate: "2025-12-01" }],
+    ["rent", { rentAmount: 3000000 }],
+    ["deposit", { depositRequired: 3000000 }],
+  ])("creates a new DRAFT when an older room/tenant DRAFT has different %s", (_field, changed) => {
     fillValidForm();
-    contractsMock.mockReturnValue(of([mockContract]));
+    contractsMock.mockReturnValue(of([{ ...mockContract, ...changed,
+      id: "33333333-3333-4333-8333-333333333333" }]));
+
     component.createContract();
-    expect(navigateMock).toHaveBeenCalledWith(["/owner/contracts", contractId]);
+
+    expect(createContractMock).toHaveBeenCalledOnce();
+    expect(navigateMock).toHaveBeenCalledExactlyOnceWith(["/owner/contracts", contractId]);
+  });
+
+  it.each([1, 2])("requires review of %s identical pre-existing DRAFT(s)", (count) => {
+    fillValidForm();
+    contractsMock.mockReturnValue(of([mockContract, {
+      ...mockContract, id: "33333333-3333-4333-8333-333333333333",
+    }].slice(0, count)));
+
+    component.createContract();
+
+    expect(component.errorMessage()).toContain("đối chiếu");
+    expect(navigateMock).not.toHaveBeenCalled();
     expect(createContractMock).not.toHaveBeenCalled();
+  });
+
+  it("allows a legitimate subsequent period after an earlier contract", () => {
+    fillValidForm();
+    component.startDate.set("01/12/2027");
+    component.endDate.set("19/05/2028");
+    contractsMock.mockReturnValue(of([{ ...mockContract, status: "COMPLETED" }]));
+    component.createContract();
+    expect(createContractMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      startDate: "2027-12-01", endDate: "2028-05-19",
+    }));
   });
 
   it("does not POST when room eligibility has changed", () => {
@@ -192,15 +225,67 @@ describe("ContractCreate", () => {
     expect(createContractMock).not.toHaveBeenCalled();
   });
 
-  it("reconciles an ambiguous POST by opening the DRAFT it created", () => {
+  it.each([0, 408, 504])("reconciles a committed POST with unknown HTTP outcome %s by request ID", (status) => {
     fillValidForm();
-    contractsMock.mockReturnValueOnce(of([])).mockReturnValueOnce(of([mockContract]));
-    createContractMock.mockReturnValue(throwError(() => ({ status: 503 })));
+    const unrelated = { ...mockContract, rentAmount: 1,
+      id: "33333333-3333-4333-8333-333333333333" };
+    contractsMock.mockReturnValueOnce(of([unrelated])).mockImplementationOnce(() =>
+      of([unrelated, { ...mockContract, creationRequestId: createContractMock.mock.calls[0][0].creationRequestId }]));
+    createContractMock.mockReturnValue(throwError(() => ({ status })));
+
     component.createContract();
+
     expect(contractsMock).toHaveBeenCalledTimes(2);
     expect(createContractMock).toHaveBeenCalledOnce();
-    expect(navigateMock).toHaveBeenCalledWith(["/owner/contracts", contractId]);
+    expect(navigateMock).toHaveBeenCalledExactlyOnceWith(["/owner/contracts", contractId]);
   });
+
+  it("does not navigate on a timeout when matching terms have no matching request ID", () => {
+    fillValidForm();
+    contractsMock.mockReturnValueOnce(of([])).mockReturnValue(of([mockContract]));
+    createContractMock.mockReturnValue(throwError(() => ({ status: 408 })));
+
+    component.createContract();
+    component.createContract();
+
+    expect(component.errorMessage()).toContain("đối chiếu");
+    expect(createContractMock).toHaveBeenCalledOnce();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it("rechecks via GET even when the first lookup and the next lookup find nothing", () => {
+    fillValidForm();
+    createContractMock.mockReturnValue(throwError(() => ({ status: 0 })));
+
+    component.createContract();
+    component.createContract();
+
+    expect(contractsMock).toHaveBeenCalledTimes(3);
+    expect(createContractMock).toHaveBeenCalledOnce();
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(component.errorMessage()).toContain("Chưa xác nhận");
+  });
+
+  it("requires explicit review after a concurrent server conflict", () => {
+    fillValidForm();
+    createContractMock.mockReturnValue(throwError(() =>
+      ({ status: 409, error: { message: "DRAFT_REVIEW_REQUIRED" } })));
+    component.createContract();
+    expect(contractsMock).toHaveBeenCalledOnce();
+    expect(createContractMock).toHaveBeenCalledOnce();
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(component.errorMessage()).toContain("đối chiếu");
+  });
+
+  it.each(["31/11/2026", "11/1/2026", "2026-11-01", "11-01-2026", "11/01/26"])(
+    "rejects invalid or non-dd/MM/yyyy input %s before submitting", (value) => {
+      fillValidForm();
+      component.startDate.set(value);
+      component.createContract();
+      expect(createContractMock).not.toHaveBeenCalled();
+      expect(component.errorMessage()).toContain("dd/MM/yyyy");
+    },
+  );
 
   it("does not retry an ambiguous POST while the contract list is unavailable", () => {
     fillValidForm();
@@ -226,7 +311,7 @@ describe("ContractCreate", () => {
     expect(createContractMock).toHaveBeenCalledOnce();
     expect(component.saving()).toBe(true);
 
-    pendingRequest.next(mockContract);
+    pendingRequest.next({ ...mockContract, ...createContractMock.mock.calls[0][0] });
     pendingRequest.complete();
 
     expect(component.saving()).toBe(false);
@@ -257,7 +342,8 @@ describe("ContractCreate linked hold navigation", () => {
   let contractsMock: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    createMock = vi.fn().mockReturnValue(of({ id: otherId }));
+    createMock = vi.fn((request: CreateRentalContractRequest) =>
+      of({ ...request, id: otherId, status: "DRAFT" }));
     contractsMock = vi.fn().mockReturnValue(of([]));
     TestBed.configureTestingModule({
       providers: [
@@ -282,10 +368,37 @@ describe("ContractCreate linked hold navigation", () => {
   }
 
   function fillDates(component: ContractCreate) {
-    component.startDate.set("2026-12-31");
-    component.endDate.set("2027-12-31");
+    component.startDate.set("31/12/2026");
+    component.endDate.set("31/12/2027");
     component.depositRequired.set(500000);
   }
+
+  it("submits the two M303 Vietnamese entries as ISO from the rendered form", async () => {
+    const component = await harness.navigateByUrl(link(), ContractCreate);
+    initialDirectory();
+    http.expectOne("/api/rooms/" + roomId + "/contract-eligibility").flush(eligibility);
+    http.expectOne("/api/room-holds/" + holdId).flush(hold);
+    http.expectOne("/api/rooms/" + roomId).flush(room);
+    harness.detectChanges();
+
+    const start = harness.routeNativeElement!.querySelector<HTMLInputElement>("#startDate")!;
+    const end = harness.routeNativeElement!.querySelector<HTMLInputElement>("#endDate")!;
+    vi.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(true);
+    expect(start.type).toBe("text");
+    expect(start.placeholder).toBe("dd/MM/yyyy");
+    start.value = "01/11/2026";
+    start.dispatchEvent(new Event("input"));
+    end.value = "01/05/2027";
+    end.dispatchEvent(new Event("input"));
+    component.createContract();
+
+    http.expectOne("/api/rooms/" + roomId + "/contract-eligibility").flush(eligibility);
+    http.expectOne("/api/room-holds/" + holdId).flush(hold);
+    expect(createMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      startDate: "2026-11-01", endDate: "2027-05-01", holdId,
+    }));
+    expect(createMock.mock.calls[0][0]).not.toHaveProperty("creationRequestId");
+  });
 
   it("prefills room, hold and tenant only after matching the live linked data", async () => {
     const component = await harness.navigateByUrl(link() + "&customerId=" + otherId, ContractCreate);
@@ -386,7 +499,10 @@ describe("ContractCreate linked hold navigation", () => {
     http.expectOne(`/api/room-holds/${holdId}`).flush(hold);
     http.expectOne(`/api/rooms/${roomId}`).flush(room);
     const navigate = vi.spyOn(TestBed.inject(Router), "navigate").mockResolvedValue(true);
-    contractsMock.mockReturnValue(of([{ id: otherId, roomId, tenantProfileId: tenantId, holdId, status: "DRAFT" }]));
+    contractsMock.mockReturnValue(of([{
+      id: otherId, roomId, tenantProfileId: tenantId, holdId, status: "DRAFT",
+      startDate: "2026-12-31", endDate: "2027-12-31", rentAmount: room.monthlyRent, depositRequired: 500000,
+    }]));
     fillDates(component);
     component.createContract();
     expect(navigate).toHaveBeenCalledWith(["/owner/contracts", otherId]);

@@ -1,3 +1,4 @@
+import { RentalDatePipe } from "../rental-date";
 import { DemoDataService } from "../../../shared/demo-data.service";
 import { RoomService } from "../../rooms/room.service";
 import { CommonModule } from "@angular/common";
@@ -20,7 +21,7 @@ import { RentalService } from "../rental.service";
 @Component({
   selector: "app-contract-list",
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [RentalDatePipe, CommonModule, RouterLink],
   templateUrl: "./contract-list.html",
   styleUrl: "./contract-list.css",
   changeDetection: ChangeDetectionStrategy.OnPush,

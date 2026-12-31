@@ -60,8 +60,8 @@
           </td>
           <td>{{roomNames()[contract.roomId] || 'Đang tải…'}}</td>
           <td>{{tenantNames()[contract.tenantProfileId] || 'Đang tải…'}}</td>
-          <td>{{ contract.startDate | date: 'dd/MM/yyyy' }}</td>
-          <td>{{ contract.endDate | date: 'dd/MM/yyyy' }}</td>
+          <td>{{ contract.startDate | rentalDate }}</td>
+          <td>{{ contract.endDate | rentalDate }}</td>
           <td>{{ contract.rentAmount | number }} VNĐ</td>
           <td>{{ contract.depositRequired | number }} VNĐ</td>
           <td>

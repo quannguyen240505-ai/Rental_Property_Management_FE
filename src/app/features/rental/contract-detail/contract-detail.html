@@ -44,12 +44,12 @@
 
       <div class="detail-item">
         <label>Ngày bắt đầu</label>
-        <span>{{ item.startDate | date: 'dd/MM/yyyy' }}</span>
+        <span>{{ item.startDate | rentalDate }}</span>
       </div>
 
       <div class="detail-item">
         <label>Ngày kết thúc</label>
-        <span>{{ item.endDate | date: 'dd/MM/yyyy' }}</span>
+        <span>{{ item.endDate | rentalDate }}</span>
       </div>
 
       <div class="detail-item">
@@ -58,6 +58,68 @@
       </div>
 
     </div>
+
+    @if (item.status === "DRAFT") {
+      <div class="draft-management" style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e2e8f0;">
+        @if (draftError()) {
+          <p class="rp-contract-notice error" role="alert">{{ draftError() }}</p>
+        }
+        @if (draftSuccess()) {
+          <p class="rp-contract-notice success" role="status">{{ draftSuccess() }}</p>
+        }
+
+        @if (!editingDraft()) {
+          @if (draftActionBlock(); as block) {
+            <p class="rp-contract-notice warning" id="draft-action-block">{{ block }}</p>
+          } @else if (draftEditBlock(); as editBlock) {
+            <p class="rp-contract-notice warning" id="draft-edit-block">{{ editBlock }}</p>
+          }
+          <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem;">
+            <button type="button" class="rp-contract-btn secondary" (click)="openDraftEdit()"
+              [disabled]="draftBusy() || activating() || applying() || topupBusy() || !!draftEditBlock()">
+              Sửa hợp đồng nháp
+            </button>
+            <button type="button" class="rp-contract-btn secondary" (click)="cancelDraft()"
+              [disabled]="draftBusy() || activating() || applying() || topupBusy() || !!draftActionBlock()">
+              {{ draftCancelling() ? "Đang hủy…" : "Hủy hợp đồng nháp" }}
+            </button>
+          </div>
+        } @else {
+          <div class="detail-grid" style="margin-top: 0.75rem;">
+            <label class="rp-contract-field" for="draft-edit-start">Ngày bắt đầu (dd/MM/yyyy)
+              <input id="draft-edit-start" type="text" placeholder="01/11/2026"
+                [value]="editStartDate()" (input)="editStartDate.set($any($event.target).value)"
+                [disabled]="draftSaving()" />
+            </label>
+            <label class="rp-contract-field" for="draft-edit-end">Ngày kết thúc (dd/MM/yyyy)
+              <input id="draft-edit-end" type="text" placeholder="01/05/2027"
+                [value]="editEndDate()" (input)="editEndDate.set($any($event.target).value)"
+                [disabled]="draftSaving()" />
+            </label>
+            <label class="rp-contract-field" for="draft-edit-rent">Tiền thuê (VNĐ)
+              <input id="draft-edit-rent" type="number" min="0" step="1"
+                [value]="editRentAmount()" (input)="editRentAmount.set($any($event.target).value)"
+                [disabled]="draftSaving()" />
+            </label>
+            <label class="rp-contract-field" for="draft-edit-deposit">Tiền cọc yêu cầu (VNĐ)
+              <input id="draft-edit-deposit" type="number" min="0" step="1"
+                [value]="editDepositRequired()" (input)="editDepositRequired.set($any($event.target).value)"
+                [disabled]="draftSaving()" />
+            </label>
+          </div>
+          <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem;">
+            <button type="button" class="rp-contract-btn" (click)="saveDraftEdit()" [disabled]="draftSaving()">
+              {{ draftSaving() ? "Đang lưu…" : "Lưu thay đổi" }}
+            </button>
+            <button type="button" class="rp-contract-btn secondary" (click)="cancelDraftEdit()" [disabled]="draftSaving()">
+              Đóng
+            </button>
+          </div>
+        }
+      </div>
+    } @else if (item.status === "CANCELLED") {
+      <p class="rp-contract-notice" style="margin-top: 1rem;">Hợp đồng nháp đã được hủy. Dữ liệu lịch sử và mã yêu cầu tạo vẫn được lưu giữ.</p>
+    }
   </section>
 
   <section class="detail-card deposit-card">
@@ -148,7 +210,7 @@
             </select>
           </label>
           <button type="button" class="rp-contract-btn" (click)="applyDeposit()"
-            [disabled]="!selectedReceipt || applying() || activating() || topupBusy() || depositLoading()">
+            [disabled]="!selectedReceipt || applying() || activating() || topupBusy() || draftBusy() || depositLoading()">
             {{ applying() ? "Đang áp dụng…" : "Áp dụng tiền cọc" }}
           </button>
         </div>
@@ -198,6 +260,113 @@
     }
   </section>
 
+  <section class="detail-card workflow-card" id="applicable-fees" #applicableFeesCard>
+    <div class="card-header">
+      <h2>Phí áp dụng</h2>
+      @if (item.applicableFeesStatus === "CONFIRMED") {
+        <span class="rp-contract-badge done">Đã xác nhận</span>
+      } @else {
+        <span class="rp-contract-badge">Chưa xác nhận</span>
+      }
+    </div>
+
+    @if (item.applicableFeesStatus === "CONFIRMED") {
+      <p class="rp-contract-notice success" role="status">
+        Đã xác nhận phí áp dụng (phiên bản {{ item.applicableFeesVersion ?? 1 }}).
+      </p>
+      <div class="detail-grid" style="margin-top: 0.5rem;">
+        <div class="detail-item">
+          <label>Danh sách mã phí</label>
+          <span>{{ item.applicableFees?.length ? item.applicableFees!.join(", ") : "Không có phí phụ thu" }}</span>
+        </div>
+        @if (item.applicableFeesFingerprint) {
+          <div class="detail-item">
+            <label>Fingerprint</label>
+            <span>{{ item.applicableFeesFingerprint.slice(0, 16) }}…</span>
+          </div>
+        }
+      </div>
+    } @else if (item.status === "DRAFT" || item.status === "ACTIVE") {
+      <p class="workflow-note">
+        Chọn các mã phí áp dụng theo chính sách giá của bất động sản tại ngày bắt đầu hợp đồng ({{ item.startDate | rentalDate }}), xem trước đơn giá rồi xác nhận.
+      </p>
+
+      <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin: 0.75rem 0;">
+        @for (code of commonFeeCodes; track code) {
+          <label style="display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
+            <input type="checkbox" [checked]="selectedFeeCodes().includes(code)"
+              [disabled]="feesBusy() || draftBusy() || activating()"
+              (change)="toggleFeeCode(code)" />
+            <span>{{ code }}</span>
+          </label>
+        }
+      </div>
+
+      <label class="rp-contract-field" for="custom-fee-codes">Mã phí bổ sung (phân tách bằng dấu phẩy, chữ IN HOA)
+        <input id="custom-fee-codes" type="text" placeholder="VD: GARBAGE, ELEVATOR"
+          [value]="customFeeCodesInput()"
+          (input)="customFeeCodesInput.set($any($event.target).value); feesPreview.set(null)"
+          [disabled]="feesBusy() || draftBusy() || activating()" />
+      </label>
+
+      @if (feesError()) {
+        <p class="rp-contract-notice error" role="alert">{{ feesError() }}</p>
+      }
+      @if (feesSuccess()) {
+        <p class="rp-contract-notice success" role="status">{{ feesSuccess() }}</p>
+      }
+
+      <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem;">
+        <button type="button" class="rp-contract-btn secondary" (click)="previewApplicableFees()"
+          [disabled]="feesBusy() || draftBusy() || activating()">
+          {{ feesPreviewing() ? "Đang tải xem trước…" : "Xem trước phí áp dụng" }}
+        </button>
+        @if (feesPreview(); as preview) {
+          <button type="button" class="rp-contract-btn" (click)="confirmApplicableFees()"
+            [disabled]="feesBusy() || draftBusy() || activating()">
+            {{ feesConfirming() ? "Đang xác nhận…" : "Xác nhận phí áp dụng" }}
+          </button>
+        }
+      </div>
+
+      @if (feesPreview(); as preview) {
+        <div style="margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid #e2e8f0;">
+          <p class="workflow-note">
+            Chính sách <strong>v{{ preview.policy.version }}</strong> · Hiệu lực từ {{ preview.policy.effectiveFrom | rentalDate }}
+            @if (preview.policy.effectiveTo) { đến trước {{ preview.policy.effectiveTo | rentalDate }} }
+            @if (preview.policy.changeReason) { · Lý do: {{ preview.policy.changeReason }} }
+          </p>
+          @if (preview.policy.items.length) {
+            <table style="width: 100%; border-collapse: collapse; margin-top: 0.5rem;">
+              <thead>
+                <tr>
+                  <th style="text-align: left; padding: 0.4rem;">Mã phí</th>
+                  <th style="text-align: left; padding: 0.4rem;">Mô tả</th>
+                  <th style="text-align: right; padding: 0.4rem;">Đơn giá</th>
+                  <th style="text-align: left; padding: 0.4rem;">Đơn vị</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (fee of preview.policy.items; track fee.chargeCode) {
+                  <tr style="border-top: 1px solid #e2e8f0;">
+                    <td style="padding: 0.4rem;"><strong>{{ fee.chargeCode }}</strong></td>
+                    <td style="padding: 0.4rem;">{{ fee.description }}</td>
+                    <td style="text-align: right; padding: 0.4rem;">{{ money(fee.unitPrice) }} {{ preview.currency }}</td>
+                    <td style="padding: 0.4rem;">{{ fee.unit }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <p class="rp-contract-notice">Không có khoản phí phụ thu nào được chọn (danh sách rỗng).</p>
+          }
+        </div>
+      }
+    } @else {
+      <p class="rp-contract-notice">Hợp đồng ở trạng thái {{ statusLabel[item.status].toLowerCase() }}, không thể xác nhận phí áp dụng.</p>
+    }
+  </section>
+
   <section class="detail-card workflow-card" id="contract-activation" #contractActivation>
     <h2>Kích hoạt hợp đồng</h2>
     @if (item.status === "DRAFT") {
@@ -210,7 +379,7 @@
         <p class="rp-contract-notice error" role="alert">{{ activateError() }}</p>
       }
       <button type="button" class="rp-contract-btn" aria-describedby="activation-condition"
-        [disabled]="activating() || !!activationBlock()" (click)="activateContract()">
+        [disabled]="activating() || draftBusy() || !!activationBlock()" (click)="activateContract()">
         {{ activating() ? "Đang kích hoạt…" : "Kích hoạt hợp đồng" }}
       </button>
     } @else if (item.status === "ACTIVE") {
@@ -219,6 +388,157 @@
       <p class="rp-contract-notice">Hợp đồng hiện {{ statusLabel[item.status].toLowerCase() }}.</p>
     }
   </section>
+
+  <!-- QUẢN LÝ CƯ TRÚ & XÁC NHẬN KỲ HÓA ĐƠN -->
+  @if (item.status === "ACTIVE" || item.status === "ENDED") {
+  <section class="detail-card workflow-card" id="contract-occupancy" #contractOccupancy>
+    <div class="card-header">
+      <h2>Quản lý cư trú (Occupancy)</h2>
+      <button type="button" class="rp-contract-btn secondary" (click)="loadOccupancy(item.id)"
+        [disabled]="occupancyLoading() || occupancySaving() || closingBusy()">Tải lại</button>
+    </div>
+
+    <div class="detail-grid" style="margin-bottom: 0.75rem;">
+      <div class="detail-item">
+        <label>Người thuê chính</label>
+        <span>{{ tenantName() || "Đang tải…" }}</span>
+      </div>
+      <div class="detail-item">
+        <label>Mã tài khoản người thuê chính</label>
+        <span>{{ tenantUserId() || "Chưa có" }}</span>
+      </div>
+    </div>
+
+    @if (occupancyLoading()) {
+      <p class="rp-contract-notice" role="status">Đang tải danh sách khoảng cư trú…</p>
+    } @else if (occupancyIntervals().length) {
+      @for (interval of occupancyIntervals(); track interval.intervalId) {
+        <div class="completed-receipt" style="margin-bottom: 0.5rem;">
+          <div>
+            <strong>{{ interval.primary ? "Người thuê chính" : "Người ở cùng" }}</strong>
+            <span> · {{ interval.occupantId }}</span>
+            <div>
+              Từ {{ interval.occupiedFrom | rentalDate }}
+              @if (interval.occupiedToExclusive) {
+                đến trước {{ interval.occupiedToExclusive | rentalDate }}
+              } @else {
+                · Đang cư trú
+              }
+            </div>
+          </div>
+          @if (item.status === "ACTIVE" && !interval.occupiedToExclusive) {
+            @if (closingIntervalId() === interval.intervalId) {
+              <div style="display: flex; gap: 0.5rem; align-items: center;">
+                <input type="text" placeholder="dd/MM/yyyy" [value]="closeDateInput()"
+                  (input)="closeDateInput.set($any($event.target).value)" [disabled]="closingBusy()" />
+                <button type="button" class="rp-contract-btn" (click)="submitCloseOccupancy(interval.intervalId)"
+                  [disabled]="closingBusy()">{{ closingBusy() ? "Đang đóng…" : "Lưu" }}</button>
+                <button type="button" class="rp-contract-btn secondary" (click)="closingIntervalId.set(null)"
+                  [disabled]="closingBusy()">Hủy</button>
+              </div>
+            } @else {
+              <button type="button" class="rp-contract-btn secondary" (click)="startCloseOccupancy(interval.intervalId)">
+                Đóng cư trú
+              </button>
+            }
+          }
+        </div>
+      }
+    } @else {
+      <p class="rp-contract-notice">Chưa có khoảng cư trú nào được ghi nhận.</p>
+    }
+
+    @if (occupancyError()) {
+      <p class="rp-contract-notice error" role="alert">{{ occupancyError() }}</p>
+    }
+    @if (occupancySuccess()) {
+      <p class="rp-contract-notice success" role="status">{{ occupancySuccess() }}</p>
+    }
+
+    @if (item.status === "ACTIVE") {
+      <div style="margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid #e2e8f0;">
+        <h3>Ghi nhận khoảng cư trú mới</h3>
+        <div class="detail-grid" style="margin-top: 0.5rem;">
+          <label class="rp-contract-field" for="occ-role">Loại người cư trú
+            <select id="occ-role" [value]="occupancyRole()"
+              (change)="occupancyRole.set($any($event.target).value)" [disabled]="occupancySaving()">
+              <option value="primary">Người thuê chính</option>
+              <option value="co">Người ở cùng</option>
+            </select>
+          </label>
+          @if (occupancyRole() === "co") {
+            <label class="rp-contract-field" for="occ-co-id">UUID tài khoản người ở cùng
+              <input id="occ-co-id" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                [value]="coOccupantId()" (input)="coOccupantId.set($any($event.target).value)"
+                [disabled]="occupancySaving()" />
+            </label>
+          }
+          <label class="rp-contract-field" for="occ-from">Từ ngày (dd/MM/yyyy)
+            <input id="occ-from" type="text" placeholder="01/11/2026"
+              [value]="occupancyFrom()" (input)="occupancyFrom.set($any($event.target).value)"
+              [disabled]="occupancySaving()" />
+          </label>
+          <label class="rp-contract-field" for="occ-to">Đến trước ngày (dd/MM/yyyy, tùy chọn)
+            <input id="occ-to" type="text" placeholder="Để trống nếu đang cư trú"
+              [value]="occupancyTo()" (input)="occupancyTo.set($any($event.target).value)"
+              [disabled]="occupancySaving()" />
+          </label>
+        </div>
+        <button type="button" class="rp-contract-btn" style="margin-top: 0.75rem;"
+          (click)="recordOccupancy()" [disabled]="occupancySaving()">
+          {{ occupancySaving() ? "Đang ghi nhận…" : "Ghi nhận cư trú" }}
+        </button>
+      </div>
+    }
+
+    <div style="margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid #e2e8f0;">
+      <div class="card-header">
+        <h3>Xác nhận dữ liệu cư trú kỳ hóa đơn (Billing Context)</h3>
+        <button type="button" class="rp-contract-btn secondary" (click)="loadBillingPeriods(item.id)"
+          [disabled]="periodsLoading() || certifyingPeriod() !== null">Tải lại kỳ</button>
+      </div>
+
+      @if (periodsLoading()) {
+        <p class="rp-contract-notice" role="status">Đang tải danh sách kỳ hóa đơn…</p>
+      } @else if (periodsError()) {
+        <p class="rp-contract-notice error" role="alert">{{ periodsError() }}</p>
+      } @else if (billingPeriods().length) {
+        <label class="rp-contract-field" for="certify-note" style="margin: 0.5rem 0;">Ghi chú xác nhận (tùy chọn)
+          <input id="certify-note" type="text" placeholder="VD: Đã đối chiếu số người ở thực tế"
+            [value]="certificationNote()" (input)="certificationNote.set($any($event.target).value)"
+            [disabled]="certifyingPeriod() !== null" />
+        </label>
+        @for (period of billingPeriods(); track period.periodNumber) {
+          <div class="completed-receipt" style="margin-bottom: 0.5rem;">
+            <div>
+              <strong>Kỳ #{{ period.periodNumber }}</strong>
+              <span> · {{ period.periodStart | rentalDate }} → {{ period.periodEndExclusive | rentalDate }}</span>
+              <span> · {{ money(period.rentAmount) }} VNĐ</span>
+            </div>
+            @if (period.occupancyCertified) {
+              <span class="rp-contract-badge done">Đã xác nhận cư trú</span>
+            } @else {
+              <button type="button" class="rp-contract-btn"
+                [disabled]="certifyingPeriod() !== null"
+                (click)="certifyBillingPeriod(period.periodNumber)">
+                {{ certifyingPeriod() === period.periodNumber ? "Đang xác nhận…" : "Xác nhận cư trú kỳ #" + period.periodNumber }}
+              </button>
+            }
+          </div>
+        }
+      } @else {
+        <p class="rp-contract-notice">Chưa có kỳ hóa đơn nào.</p>
+      }
+
+      @if (certifyError()) {
+        <p class="rp-contract-notice error" role="alert">{{ certifyError() }}</p>
+      }
+      @if (certifySuccess()) {
+        <p class="rp-contract-notice success" role="status">{{ certifySuccess() }}</p>
+      }
+    </div>
+  </section>
+  }
 
   <!-- CHECKOUT / TRẢ PHÒNG -->
   @if (item.status === "ACTIVE" && !settlement() && !settlementLoading() && !settlementError()) {
@@ -294,7 +614,7 @@
     <div class="detail-grid">
       <div class="detail-item">
         <label>Ngày trả phòng</label>
-        <span>{{ result.checkoutDate | date: 'dd/MM/yyyy' }}</span>
+        <span>{{ result.checkoutDate | rentalDate }}</span>
       </div>
 
       <div class="detail-item">
