@@ -1,3 +1,5 @@
+import { RentalDatePipe, formatRentalDate, parseVietnameseDate } from "../rental-date";
+import { DRAFT_MANAGEMENT_ENABLED } from "../draft-management.config";
 import { ContractDepositTopupComponent } from "../../payment/contract-deposit-topup.component";
 import { finalize, forkJoin, map, of } from "rxjs";
 import { DemoDataService } from "../../../shared/demo-data.service";
@@ -22,10 +24,15 @@ import { ActivatedRoute, RouterLink } from "@angular/router";
 
 import {
   RentalContract,
+  ApplicableFeesPreview,
+  ConfirmApplicableFeesRequest,
+  OccupancyIntervalRecord,
+  BillingPeriodRecord,
   AppliedDepositReceipt,
   DepositSummary,
   CheckoutRequest,
   CheckoutSettlement,
+  UpdateDraftContractRequest,
 } from "../rental.model";
 import { RentalService } from "../rental.service";
 
@@ -33,6 +40,7 @@ import { RentalService } from "../rental.service";
   selector: "app-contract-detail",
   standalone: true,
   imports: [
+    RentalDatePipe,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -86,6 +94,40 @@ export class ContractDetail implements OnInit {
   readonly receiptSuccess = signal("");
   readonly roomName = signal("");
   readonly tenantName = signal("");
+  readonly tenantUserId = signal("");
+
+  // Applicable Fees Preview & Confirm
+  readonly commonFeeCodes = ["ELECTRICITY", "WATER", "INTERNET_WASTE", "PARKING", "CLEANING"] as const;
+  readonly selectedFeeCodes = signal<string[]>(["ELECTRICITY", "WATER"]);
+  readonly customFeeCodesInput = signal("");
+  readonly feesPreview = signal<ApplicableFeesPreview | null>(null);
+  readonly feesPreviewing = signal(false);
+  readonly feesConfirming = signal(false);
+  readonly feesBusy = computed(() => this.feesPreviewing() || this.feesConfirming());
+  readonly feesError = signal("");
+  readonly feesSuccess = signal("");
+
+  // Occupancy & Billing Context Certification
+  readonly occupancyIntervals = signal<OccupancyIntervalRecord[]>([]);
+  readonly occupancyLoading = signal(false);
+  readonly occupancyError = signal("");
+  readonly occupancySuccess = signal("");
+  readonly occupancySaving = signal(false);
+  readonly occupancyRole = signal<"primary" | "co">("primary");
+  readonly coOccupantId = signal("");
+  readonly occupancyFrom = signal("");
+  readonly occupancyTo = signal("");
+  readonly closingIntervalId = signal<string | null>(null);
+  readonly closeDateInput = signal("");
+  readonly closingBusy = signal(false);
+
+  readonly billingPeriods = signal<BillingPeriodRecord[]>([]);
+  readonly periodsLoading = signal(false);
+  readonly periodsError = signal("");
+  readonly certifyingPeriod = signal<number | null>(null);
+  readonly certificationNote = signal("");
+  readonly certifyError = signal("");
+  readonly certifySuccess = signal("");
   selectedReceipt = "";
   readonly money = formatVnd;
   readonly statusLabel = {
@@ -125,6 +167,7 @@ export class ContractDetail implements OnInit {
           if (this.contract()?.id !== c.id) return;
           this.roomName.set(room.code + " — " + room.title);
           this.tenantName.set(tenant.fullName);
+          this.tenantUserId.set(tenant.userId || "");
           this.availableReceipts.set(receipts);
           this.verifiedHoldAmount.set(receipts.reduce((sum, receipt) => sum + receipt.amount, 0));
         },
@@ -207,7 +250,11 @@ export class ContractDetail implements OnInit {
       : summary.depositRemaining === 0 ? 100 : 0;
   });
   readonly activationBlock = computed(() => {
-    if (this.contract()?.status !== "DRAFT") return "Hợp đồng phải ở trạng thái bản nháp.";
+    const item = this.contract();
+    if (item?.status !== "DRAFT") return "Hợp đồng phải ở trạng thái bản nháp.";
+    if (item.applicableFeesStatus === "UNSPECIFIED") {
+      return "Chưa xác nhận phí áp dụng cho hợp đồng. Hãy xem trước và xác nhận phí áp dụng trước khi kích hoạt.";
+    }
     if (this.depositLoading()) return "Đang kiểm tra số dư tiền cọc.";
     if (this.applying() || this.topupBusy()) return "Chờ thao tác tiền cọc hoàn tất.";
     const summary = this.currentDeposit();
@@ -223,6 +270,67 @@ export class ContractDetail implements OnInit {
   readonly depositError = signal("");
   readonly activating = signal(false);
   readonly activateError = signal("");
+
+  readonly draftManagementEnabled = inject(DRAFT_MANAGEMENT_ENABLED);
+  private contractLoadEpoch = 0;
+
+  readonly editingDraft = signal(false);
+  readonly draftSaving = signal(false);
+  readonly draftCancelling = signal(false);
+  readonly draftReconciling = signal(false);
+  readonly draftReloadRequired = signal(false);
+  readonly draftBusy = computed(() =>
+    this.draftSaving() || this.draftCancelling() || this.draftReconciling());
+  readonly draftError = signal("");
+  readonly draftSuccess = signal("");
+  readonly editStartDate = signal("");
+  readonly editEndDate = signal("");
+  readonly editRentAmount = signal("");
+  readonly editDepositRequired = signal("");
+
+  readonly draftActionBlock = computed(() => {
+    if (!this.draftManagementEnabled) {
+      return "Tính năng sửa/hủy hợp đồng nháp hiện đang tắt để bảo vệ an toàn tiền cọc liên dịch vụ.";
+    }
+    const item = this.contract();
+    if (!item || item.status !== "DRAFT") return "Chỉ hợp đồng nháp mới được sửa hoặc hủy.";
+    if (this.draftReconciling()) return "Đang tải lại hợp đồng để đối chiếu trạng thái…";
+    if (this.draftReloadRequired()) {
+      return "Chưa đối chiếu được trạng thái mới nhất của hợp đồng. Vui lòng tải lại hợp đồng trước khi thao tác.";
+    }
+    if (typeof item.version !== "number") return "Thiếu thông tin phiên bản hợp đồng. Vui lòng tải lại trang.";
+    if (item.holdId) return "Hợp đồng đang gắn lượt giữ phòng (Hold). Không tự sửa hoặc hủy — cần phối hợp xử lý Hold trước.";
+    if (this.depositLoading()) return "Đang kiểm tra sổ tiền cọc của hợp đồng…";
+    if (this.depositError()) return "Chưa xác minh được sổ tiền cọc. Vui lòng tải lại số dư trước khi sửa hoặc hủy.";
+    const summary = this.currentDeposit();
+    if (!summary) return "Chưa tải được sổ tiền cọc của hợp đồng.";
+    if (this.appliedReceipts().length > 0 || summary.depositApplied > 0) {
+      return "Hợp đồng đã có tiền cọc áp dụng. Không được tự sửa hoặc hủy trực tiếp.";
+    }
+    const topups = this.topupPanel();
+    if (!topups || topups.contractId !== item.id) {
+      return "Đang khởi tạo đối chiếu phiếu thu cọc bổ sung từ Payment…";
+    }
+    if (topups.loading()) return "Đang kiểm tra phiếu thu cọc bổ sung từ Payment…";
+    if (topups.error()) return "Chưa xác minh được phiếu thu cọc bổ sung từ Payment. Không thể sửa hoặc hủy.";
+    if (topups.verifiedAmount() === null) {
+      return "Chưa tải xong danh sách phiếu thu cọc bổ sung từ Payment.";
+    }
+    if (topups.receipts().length > 0) {
+      return "Đã có phiếu thu cọc bổ sung bên Payment (kể cả chưa áp dụng vào sổ cọc Rental). Không được tự sửa hoặc hủy trực tiếp.";
+    }
+    return "";
+  });
+
+  readonly draftEditBlock = computed(() => {
+    const base = this.draftActionBlock();
+    if (base) return base;
+    const item = this.contract();
+    if (item && item.applicableFeesStatus && item.applicableFeesStatus !== "UNSPECIFIED") {
+      return "Hợp đồng đã có bản ghi xác nhận phí áp dụng nên không thể sửa điều khoản trực tiếp.";
+    }
+    return "";
+  });
   readonly checkoutDate = signal("");
   readonly usedRoomOnCheckoutDate = signal<boolean | null>(null);
   readonly checkoutNotes = signal("");
@@ -247,6 +355,7 @@ export class ContractDetail implements OnInit {
   }
 
   loadContract(id: string): void {
+    ++this.contractLoadEpoch;
     ++this.depositRequest;
     this.depositLoading.set(false);
     this.loading.set(true);
@@ -255,6 +364,24 @@ export class ContractDetail implements OnInit {
     this.verifiedHoldAmount.set(null);
     this.depositSummary.set(null);
     this.appliedReceipts.set([]);
+    this.editingDraft.set(false);
+    this.draftSaving.set(false);
+    this.draftCancelling.set(false);
+    this.draftReconciling.set(false);
+    this.draftReloadRequired.set(false);
+    this.draftError.set("");
+    this.draftSuccess.set("");
+    this.feesPreview.set(null);
+    this.feesError.set("");
+    this.feesSuccess.set("");
+    this.occupancyIntervals.set([]);
+    this.occupancyError.set("");
+    this.occupancySuccess.set("");
+    this.closingIntervalId.set(null);
+    this.billingPeriods.set([]);
+    this.periodsError.set("");
+    this.certifyError.set("");
+    this.certifySuccess.set("");
 
     this.rentalService
       .getContractById(id)
@@ -270,6 +397,8 @@ export class ContractDetail implements OnInit {
 
           if (data.status === "ACTIVE" || data.status === "ENDED") {
             this.loadSettlement(data.id);
+            this.loadOccupancy(data.id);
+            this.loadBillingPeriods(data.id);
           }
         },
         error: (error: HttpErrorResponse) => {
@@ -323,10 +452,269 @@ export class ContractDetail implements OnInit {
     this.depositError.set("Không thể tải sổ tiền cọc của hợp đồng.");
   }
 
+  openDraftEdit(): void {
+    const current = this.contract();
+    if (!current || this.draftBusy() || this.activating() || this.applying() || this.topupBusy() || this.draftEditBlock()) {
+      return;
+    }
+    this.editStartDate.set(formatRentalDate(current.startDate));
+    this.editEndDate.set(formatRentalDate(current.endDate));
+    this.editRentAmount.set(String(current.rentAmount));
+    this.editDepositRequired.set(String(current.depositRequired));
+    this.draftError.set("");
+    this.draftSuccess.set("");
+    this.editingDraft.set(true);
+  }
+
+  cancelDraftEdit(): void {
+    if (this.draftSaving()) return;
+    this.editingDraft.set(false);
+    this.draftError.set("");
+  }
+
+  saveDraftEdit(): void {
+    const current = this.contract();
+    if (!current || this.draftBusy() || this.activating() || this.applying() || this.topupBusy() || this.draftEditBlock()) {
+      return;
+    }
+    const startDate = parseVietnameseDate(this.editStartDate());
+    const endDate = parseVietnameseDate(this.editEndDate());
+    if (!startDate || !endDate) {
+      this.draftError.set("Vui lòng nhập ngày hợp lệ theo định dạng dd/MM/yyyy.");
+      return;
+    }
+    if (endDate <= startDate) {
+      this.draftError.set("Ngày kết thúc phải sau ngày bắt đầu.");
+      return;
+    }
+    const rentAmount = this.parseWholeAmount(this.editRentAmount());
+    const depositRequired = this.parseWholeAmount(this.editDepositRequired());
+    if (rentAmount === null || depositRequired === null) {
+      this.draftError.set("Tiền thuê và tiền cọc phải là số nguyên không âm.");
+      return;
+    }
+    if (typeof current.version !== "number") {
+      this.draftError.set("Thiếu thông tin phiên bản hợp đồng. Vui lòng tải lại trang.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Xác nhận cập nhật điều khoản hợp đồng nháp?\n\n" +
+        `Ngày bắt đầu: ${formatRentalDate(startDate)}\n` +
+        `Ngày kết thúc: ${formatRentalDate(endDate)}\n` +
+        `Tiền thuê: ${this.money(rentAmount)} VNĐ\n` +
+        `Tiền cọc yêu cầu: ${this.money(depositRequired)} VNĐ`,
+    );
+    if (!confirmed) return;
+
+    const payload: UpdateDraftContractRequest = {
+      expectedVersion: current.version,
+      startDate,
+      endDate,
+      rentAmount,
+      depositRequired,
+    };
+
+    this.draftSaving.set(true);
+    this.draftError.set("");
+    this.draftSuccess.set("");
+
+    const targetId = current.id;
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === targetId;
+
+    this.rentalService
+      .updateDraft(targetId, payload)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => { if (isCurrent()) this.draftSaving.set(false); }),
+      )
+      .subscribe({
+        next: (updated) => {
+          if (!isCurrent()) return;
+          if (updated?.id !== targetId) {
+            this.draftReloadRequired.set(true);
+            this.draftError.set("Phản hồi cập nhật không khớp hợp đồng hiện tại. Vui lòng tải lại hợp đồng.");
+            this.refreshContractAfterConflict(targetId, epoch);
+            return;
+          }
+          this.contract.set(updated);
+          this.editingDraft.set(false);
+          this.feesPreview.set(null);
+          this.feesSuccess.set("");
+          this.draftSuccess.set("Đã cập nhật điều khoản hợp đồng nháp.");
+          this.loadDepositSummary(updated.id);
+        },
+        error: (error: HttpErrorResponse) => {
+          if (!isCurrent()) return;
+          this.handleDraftMutationError(error, targetId, epoch, "Không thể cập nhật hợp đồng nháp.");
+        },
+      });
+  }
+
+  cancelDraft(): void {
+    const current = this.contract();
+    if (!current || this.draftBusy() || this.activating() || this.applying() || this.topupBusy() || this.draftActionBlock()) {
+      return;
+    }
+    if (typeof current.version !== "number") {
+      this.draftError.set("Thiếu thông tin phiên bản hợp đồng. Vui lòng tải lại trang.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Bạn có chắc chắn muốn hủy hợp đồng nháp này?\n\n" +
+        "Bản ghi lịch sử và mã yêu cầu tạo sẽ được giữ nguyên. Thao tác này không tự hoàn tiền hoặc giải phóng Hold.",
+    );
+    if (!confirmed) return;
+
+    this.draftCancelling.set(true);
+    this.draftError.set("");
+    this.draftSuccess.set("");
+
+    const targetId = current.id;
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === targetId;
+
+    this.rentalService
+      .cancelDraft(targetId, { expectedVersion: current.version })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => { if (isCurrent()) this.draftCancelling.set(false); }),
+      )
+      .subscribe({
+        next: (updated) => {
+          if (!isCurrent()) return;
+          if (updated?.id !== targetId) {
+            this.draftReloadRequired.set(true);
+            this.draftError.set("Phản hồi hủy không khớp hợp đồng hiện tại. Vui lòng tải lại hợp đồng.");
+            this.refreshContractAfterConflict(targetId, epoch);
+            return;
+          }
+          this.contract.set(updated);
+          this.editingDraft.set(false);
+          this.feesPreview.set(null);
+          this.draftSuccess.set("Đã hủy hợp đồng nháp.");
+        },
+        error: (error: HttpErrorResponse) => {
+          if (!isCurrent()) return;
+          this.handleDraftMutationError(error, targetId, epoch, "Không thể hủy hợp đồng nháp.");
+        },
+      });
+  }
+
+  private parseWholeAmount(raw: string): number | null {
+    const cleaned = raw.trim();
+    if (!/^\d+$/.test(cleaned)) return null;
+    const value = Number(cleaned);
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+
+  private handleDraftMutationError(
+    error: HttpErrorResponse,
+    contractId: string,
+    epoch: number,
+    fallback: string,
+  ): void {
+    const code = error.error?.message || error.error?.detail || "";
+    if (error.status === 401) {
+      this.draftError.set("Phiên đăng nhập đã hết hạn.");
+      return;
+    }
+    if (error.status === 403) {
+      this.draftError.set("Chỉ chủ sở hữu (OWNER) mới có quyền sửa hoặc hủy hợp đồng nháp.");
+      return;
+    }
+    if (error.status === 400) {
+      this.draftError.set(code || "Dữ liệu không hợp lệ.");
+      return;
+    }
+    if (error.status === 503 && code === "DRAFT_MANAGEMENT_DISABLED") {
+      this.draftError.set("Tính năng sửa/hủy hợp đồng nháp hiện đang tạm khóa từ hệ thống.");
+      return;
+    }
+    if (error.status === 409) {
+      this.draftError.set(this.mapDraftConflictMessage(code));
+      this.refreshContractAfterConflict(contractId, epoch);
+      return;
+    }
+    if (error.status === 0 || error.status === 408 || error.status >= 500) {
+      this.draftError.set(
+        "Chưa xác định được kết quả thao tác do lỗi mạng hoặc máy chủ. Hệ thống đang tải lại hợp đồng để đối chiếu trước khi thao tác tiếp.",
+      );
+      this.refreshContractAfterConflict(contractId, epoch);
+      return;
+    }
+    this.draftError.set(fallback);
+  }
+
+  private refreshContractAfterConflict(contractId: string, epoch: number = this.contractLoadEpoch): void {
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === contractId;
+    this.draftReconciling.set(true);
+    this.rentalService
+      .getContractById(contractId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => { if (epoch === this.contractLoadEpoch) this.draftReconciling.set(false); }),
+      )
+      .subscribe({
+        next: (fresh) => {
+          if (!isCurrent()) return;
+          if (fresh?.id !== contractId) {
+            this.draftReloadRequired.set(true);
+            this.draftError.set("Dữ liệu tải lại không khớp hợp đồng hiện tại. Vui lòng tải lại trang.");
+            return;
+          }
+          const prevStart = this.contract()?.startDate;
+          this.draftReloadRequired.set(false);
+          this.contract.set(fresh);
+          if (fresh.status !== "DRAFT") this.editingDraft.set(false);
+          if (prevStart && fresh.startDate !== prevStart) this.feesPreview.set(null);
+          this.loadDepositSummary(fresh.id);
+        },
+        error: () => {
+          if (!isCurrent()) return;
+          this.draftReloadRequired.set(true);
+          this.draftError.set(
+            "Không thể tải lại trạng thái mới nhất của hợp đồng sau xung đột/lỗi mạng. Vui lòng tải lại hợp đồng trước khi thao tác tiếp.",
+          );
+        },
+      });
+  }
+
+  private mapDraftConflictMessage(code: string): string {
+    switch (code) {
+      case "CONTRACT_VERSION_CONFLICT":
+        return "Hợp đồng đã bị thay đổi bởi thao tác khác. Đã tải lại dữ liệu mới nhất — vui lòng kiểm tra trước khi thao tác lại.";
+      case "CONTRACT_ALREADY_CANCELLED":
+        return "Hợp đồng nháp này đã được hủy trước đó.";
+      case "DRAFT_ONLY_EDIT_ALLOWED":
+        return "Chỉ hợp đồng ở trạng thái DRAFT mới được phép chỉnh sửa.";
+      case "DRAFT_ONLY_CANCEL_ALLOWED":
+        return "Chỉ hợp đồng ở trạng thái DRAFT mới được phép hủy.";
+      case "DRAFT_HAS_LINKED_HOLD":
+        return "Hợp đồng đang liên kết lượt giữ phòng (Hold). Không được tự sửa hoặc hủy — cần phối hợp xử lý Hold.";
+      case "DRAFT_HAS_APPLIED_DEPOSIT":
+        return "Hợp đồng đã có tiền cọc áp dụng. Không được tự sửa hoặc hủy trực tiếp.";
+      case "DRAFT_HAS_PAYMENT_TOPUP_RECEIPT":
+        return "Đã có phiếu thu cọc bổ sung bên Payment (kể cả chưa áp dụng vào sổ cọc Rental). Không được tự sửa hoặc hủy trực tiếp.";
+      case "DRAFT_HAS_FINANCIAL_RECORDS":
+        return "Hợp đồng đã phát sinh dữ liệu tài chính nên không thể sửa hoặc hủy.";
+      case "DRAFT_HAS_PENDING_ACTIVATION":
+        return "Hợp đồng đang có yêu cầu kích hoạt nên không thể sửa hoặc hủy.";
+      case "DRAFT_HAS_HISTORICAL_RECORDS":
+        return "Hợp đồng đã có lịch sử cư trú, kỳ hóa đơn hoặc quyết toán nên không thể sửa hoặc hủy.";
+      case "DRAFT_HAS_CONFIRMED_APPLICABLE_FEES":
+        return "Hợp đồng đã xác nhận phí áp dụng nên không thể sửa điều khoản trực tiếp.";
+      default:
+        return code || "Không thể thực hiện thao tác trên hợp đồng nháp do xung đột trạng thái.";
+    }
+  }
+
   activateContract(): void {
     const current = this.contract();
 
-    if (!current || this.activating() || this.activationBlock()) {
+    if (!current || this.activating() || this.draftBusy() || this.activationBlock()) {
       return;
     }
 
@@ -352,13 +740,15 @@ export class ContractDetail implements OnInit {
         next: (updatedContract) => {
           this.contract.set(updatedContract);
           this.loadDepositSummary(updatedContract.id);
+          if (updatedContract.status === "ACTIVE") {
+            this.loadOccupancy(updatedContract.id);
+            this.loadBillingPeriods(updatedContract.id);
+          }
         },
         error: (error: HttpErrorResponse) => {
           if (error.status === 400 || error.status === 409) {
-            this.activateError.set(
-              error.error?.detail || error.error?.message ||
-              "Rental chưa chấp nhận kích hoạt. Hãy kiểm tra điều kiện phòng, lượt giữ và tiền cọc.",
-            );
+            const raw = error.error?.detail || error.error?.message || "";
+            this.activateError.set(this.mapActivationError(raw));
           } else if (error.status === 401) {
             this.activateError.set("Phiên đăng nhập đã hết hạn.");
           } else if (error.status === 403) {
@@ -468,6 +858,380 @@ export class ContractDetail implements OnInit {
         error: (error: HttpErrorResponse) => {
           if (error.status !== 404) {
             this.settlementError.set("Không thể tải thông tin bàn giao.");
+          }
+        },
+      });
+  }
+
+  // ===== Applicable Fees Preview & Confirm =====
+
+  toggleFeeCode(code: string): void {
+    const current = this.selectedFeeCodes();
+    if (current.includes(code)) {
+      this.selectedFeeCodes.set(current.filter((item) => item !== code));
+    } else {
+      this.selectedFeeCodes.set([...current, code]);
+    }
+    this.feesPreview.set(null);
+    this.feesError.set("");
+  }
+
+  private collectRequestedFees(): string[] | null {
+    const extra = this.customFeeCodesInput()
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const merged = Array.from(new Set([...this.selectedFeeCodes(), ...extra]));
+    const pattern = /^[A-Z][A-Z0-9_]{0,63}$/;
+    for (const code of merged) {
+      if (!pattern.test(code)) {
+        this.feesError.set(`Mã phí không hợp lệ: "${code}". Chỉ dùng chữ in hoa, số và dấu gạch dưới.`);
+        return null;
+      }
+    }
+    return merged.sort();
+  }
+
+  previewApplicableFees(): void {
+    const current = this.contract();
+    if (!current || this.feesBusy() || this.draftBusy() || this.activating()) return;
+    if (current.status !== "DRAFT" && current.status !== "ACTIVE") return;
+
+    const requested = this.collectRequestedFees();
+    if (!requested) return;
+
+    this.feesPreviewing.set(true);
+    this.feesError.set("");
+    this.feesSuccess.set("");
+
+    this.rentalService
+      .previewApplicableFees(current.id, requested)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.feesPreviewing.set(false)),
+      )
+      .subscribe({
+        next: (preview) => {
+          if (this.contract()?.id !== current.id) return;
+          this.feesPreview.set(preview);
+        },
+        error: (error: HttpErrorResponse) => {
+          if (this.contract()?.id !== current.id) return;
+          this.feesPreview.set(null);
+          this.feesError.set(this.mapApplicableFeesError(error));
+        },
+      });
+  }
+
+  confirmApplicableFees(): void {
+    const current = this.contract();
+    const preview = this.feesPreview();
+    if (!current || !preview || this.feesBusy() || this.draftBusy() || this.activating()) return;
+
+    const confirmed = window.confirm(
+      "Xác nhận áp dụng chính sách phí này cho hợp đồng?\n\n" +
+        `Chính sách v${preview.policy.version} (hiệu lực từ ${formatRentalDate(preview.policy.effectiveFrom)})\n` +
+        `Các khoản phí: ${preview.applicableFees.length ? preview.applicableFees.join(", ") : "Không có phí phụ thu"}`,
+    );
+    if (!confirmed) return;
+
+    const payload: ConfirmApplicableFeesRequest = {
+      applicableFees: preview.applicableFees,
+      expectedFeesVersion: preview.applicableFeesVersion,
+      expectedFeesFingerprint: preview.applicableFeesFingerprint,
+      policyId: preview.policy.policyId,
+      policyVersion: preview.policy.version,
+    };
+
+    this.feesConfirming.set(true);
+    this.feesError.set("");
+    this.feesSuccess.set("");
+
+    this.rentalService
+      .confirmApplicableFees(current.id, payload)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.feesConfirming.set(false)),
+      )
+      .subscribe({
+        next: (result) => {
+          if (this.contract()?.id !== current.id) return;
+          this.feesPreview.set(result);
+          this.contract.set({
+            ...current,
+            applicableFees: result.applicableFees,
+            applicableFeesStatus: "CONFIRMED",
+            applicableFeesVersion: result.applicableFeesVersion,
+            applicableFeesFingerprint: result.applicableFeesFingerprint,
+          });
+          this.feesSuccess.set("Đã xác nhận phí áp dụng cho hợp đồng.");
+          this.refreshContractAfterConflict(current.id);
+        },
+        error: (error: HttpErrorResponse) => {
+          if (this.contract()?.id !== current.id) return;
+          this.feesError.set(this.mapApplicableFeesError(error));
+          if (error.status === 409) {
+            this.feesPreview.set(null);
+            this.refreshContractAfterConflict(current.id);
+          }
+        },
+      });
+  }
+
+  private mapApplicableFeesError(error: HttpErrorResponse): string {
+    const code = error.error?.message || error.error?.detail || "";
+    if (error.status === 401) return "Phiên đăng nhập đã hết hạn.";
+    if (error.status === 403) {
+      return code === "HISTORICAL_CONFIRMATION_OWNER_REQUIRED"
+        ? "Chỉ chủ sở hữu (OWNER) mới được xác nhận phí cho hợp đồng đang hiệu lực."
+        : "Bạn không có quyền xem trước hoặc xác nhận phí áp dụng.";
+    }
+    switch (code) {
+      case "APPLICABLE_FEES_PREVIEW_CHANGED":
+      case "PRICING_PREVIEW_CHANGED":
+        return "Dữ liệu chính sách giá hoặc phí áp dụng đã thay đổi trước khi xác nhận. Vui lòng xem trước lại.";
+      case "PRICING_COVERAGE_UNRESOLVED":
+        return "Chưa có chính sách giá hợp lệ cho bất động sản tại ngày bắt đầu hợp đồng.";
+      case "APPLICABLE_FEE_NOT_CONFIGURED":
+        return "Một hoặc nhiều mã phí chưa được cấu hình trong chính sách giá của bất động sản.";
+      case "CONFIRMED_APPLICABLE_FEES_IMMUTABLE":
+        return "Phí áp dụng đã được xác nhận trước đó và không thể thay đổi.";
+      case "INVALID_APPLICABLE_FEES":
+        return "Danh sách mã phí không hợp lệ hoặc bị trùng.";
+      case "CONTRACT_STATUS_NOT_ALLOWED":
+        return "Trạng thái hợp đồng hiện tại không cho phép xác nhận phí áp dụng.";
+      case "INVALID_PROPERTY_PRICING_RESPONSE":
+        return "Không thể đọc chính sách giá từ Property Service. Vui lòng thử lại sau.";
+      default:
+        return code || "Không thể xử lý phí áp dụng. Vui lòng kiểm tra cấu hình giá và thử lại.";
+    }
+  }
+
+  private mapActivationError(raw: string): string {
+    switch (raw) {
+      case "APPLICABLE_FEES_NOT_CONFIRMED":
+        return "Không thể kích hoạt: chưa xác nhận phí áp dụng (APPLICABLE_FEES_NOT_CONFIRMED).";
+      case "Only DRAFT contracts can be activated":
+        return "Không thể kích hoạt: chỉ hợp đồng ở trạng thái DRAFT mới được kích hoạt.";
+      case "Tenant must be linked to an Auth user":
+        return "Không thể kích hoạt: hồ sơ người thuê chưa liên kết tài khoản người dùng.";
+      case "Room already has a pending activation":
+        return "Không thể kích hoạt: phòng đang có một yêu cầu kích hoạt khác chưa hoàn tất.";
+      case "Room has an unresolved release intent":
+        return "Không thể kích hoạt: phòng đang chờ hoàn tất quy trình trả phòng trước đó.";
+      case "Insufficient deposit":
+        return "Không thể kích hoạt: số tiền cọc đã áp dụng chưa đủ theo yêu cầu hợp đồng.";
+      default:
+        return raw || "Rental chưa chấp nhận kích hoạt. Hãy kiểm tra điều kiện phòng, phí áp dụng, lượt giữ và tiền cọc.";
+    }
+  }
+
+  // ===== Occupancy & Billing Context Certification =====
+
+  loadOccupancy(contractId: string): void {
+    this.occupancyLoading.set(true);
+    this.occupancyError.set("");
+    this.rentalService
+      .getOccupancy(contractId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.occupancyLoading.set(false)),
+      )
+      .subscribe({
+        next: (rows) => {
+          if (this.contract()?.id !== contractId) return;
+          this.occupancyIntervals.set(Array.isArray(rows) ? rows : []);
+        },
+        error: () => {
+          if (this.contract()?.id !== contractId) return;
+          this.occupancyError.set("Không thể tải danh sách khoảng cư trú.");
+        },
+      });
+  }
+
+  recordOccupancy(): void {
+    const current = this.contract();
+    if (!current || current.status !== "ACTIVE" || this.occupancySaving()) return;
+
+    const isPrimary = this.occupancyRole() === "primary";
+    const occupantId = isPrimary ? this.tenantUserId().trim() : this.coOccupantId().trim();
+    if (!occupantId) {
+      this.occupancyError.set(
+        isPrimary
+          ? "Chưa xác định được tài khoản người thuê chính. Hãy kiểm tra hồ sơ người thuê."
+          : "Vui lòng nhập mã UUID tài khoản người ở cùng.",
+      );
+      return;
+    }
+
+    const fromIso = parseVietnameseDate(this.occupancyFrom());
+    if (!fromIso) {
+      this.occupancyError.set("Ngày bắt đầu cư trú phải theo định dạng dd/MM/yyyy.");
+      return;
+    }
+    if (fromIso < current.startDate || fromIso >= current.endDate) {
+      this.occupancyError.set("Ngày bắt đầu cư trú phải nằm trong thời hạn hợp đồng.");
+      return;
+    }
+
+    let toIso: string | null = null;
+    if (this.occupancyTo().trim()) {
+      toIso = parseVietnameseDate(this.occupancyTo());
+      if (!toIso) {
+        this.occupancyError.set("Ngày kết thúc cư trú (exclusive) phải theo định dạng dd/MM/yyyy.");
+        return;
+      }
+      if (toIso <= fromIso || toIso > current.endDate) {
+        this.occupancyError.set("Ngày kết thúc cư trú phải sau ngày bắt đầu và không vượt quá ngày kết thúc hợp đồng.");
+        return;
+      }
+    }
+
+    this.occupancySaving.set(true);
+    this.occupancyError.set("");
+    this.occupancySuccess.set("");
+
+    this.rentalService
+      .recordOccupancy(current.id, {
+        occupantId,
+        primary: isPrimary,
+        occupiedFrom: fromIso,
+        occupiedToExclusive: toIso,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.occupancySaving.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          if (this.contract()?.id !== current.id) return;
+          this.occupancyFrom.set("");
+          this.occupancyTo.set("");
+          this.coOccupantId.set("");
+          this.occupancySuccess.set("Đã ghi nhận khoảng cư trú.");
+          this.loadOccupancy(current.id);
+        },
+        error: (error: HttpErrorResponse) => {
+          if (this.contract()?.id !== current.id) return;
+          const msg = error.error?.message || error.error?.detail || "";
+          if (error.status === 409) {
+            this.occupancyError.set(msg || "Khoảng cư trú bị trùng hoặc giao với kỳ đã xác nhận.");
+          } else if (error.status === 400) {
+            this.occupancyError.set(msg || "Thông tin khoảng cư trú không hợp lệ.");
+          } else if (error.status === 401 || error.status === 403) {
+            this.occupancyError.set("Bạn không có quyền ghi nhận cư trú cho hợp đồng này.");
+          } else {
+            this.occupancyError.set("Không thể ghi nhận khoảng cư trú. Vui lòng kiểm tra lại.");
+          }
+        },
+      });
+  }
+
+  startCloseOccupancy(intervalId: string): void {
+    this.closingIntervalId.set(intervalId);
+    this.closeDateInput.set("");
+    this.occupancyError.set("");
+    this.occupancySuccess.set("");
+  }
+
+  submitCloseOccupancy(intervalId: string): void {
+    const current = this.contract();
+    if (!current || current.status !== "ACTIVE" || this.closingBusy()) return;
+
+    const toIso = parseVietnameseDate(this.closeDateInput());
+    if (!toIso) {
+      this.occupancyError.set("Ngày kết thúc cư trú phải theo định dạng dd/MM/yyyy.");
+      return;
+    }
+
+    this.closingBusy.set(true);
+    this.occupancyError.set("");
+    this.occupancySuccess.set("");
+
+    this.rentalService
+      .closeOccupancy(current.id, intervalId, toIso)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.closingBusy.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          if (this.contract()?.id !== current.id) return;
+          this.closingIntervalId.set(null);
+          this.closeDateInput.set("");
+          this.occupancySuccess.set("Đã đóng khoảng cư trú.");
+          this.loadOccupancy(current.id);
+        },
+        error: (error: HttpErrorResponse) => {
+          if (this.contract()?.id !== current.id) return;
+          this.occupancyError.set(
+            error.error?.message || error.error?.detail || "Không thể đóng khoảng cư trú.",
+          );
+        },
+      });
+  }
+
+  loadBillingPeriods(contractId: string): void {
+    this.periodsLoading.set(true);
+    this.periodsError.set("");
+    this.rentalService
+      .getBillingPeriods(contractId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.periodsLoading.set(false)),
+      )
+      .subscribe({
+        next: (rows) => {
+          if (this.contract()?.id !== contractId) return;
+          this.billingPeriods.set(Array.isArray(rows) ? rows : []);
+        },
+        error: () => {
+          if (this.contract()?.id !== contractId) return;
+          this.periodsError.set("Không thể tải danh sách kỳ hóa đơn.");
+        },
+      });
+  }
+
+  certifyBillingPeriod(periodNumber: number): void {
+    const current = this.contract();
+    if (!current || this.certifyingPeriod() !== null) return;
+
+    const confirmed = window.confirm(
+      `Xác nhận dữ liệu cư trú cho kỳ hóa đơn #${periodNumber}?\n\n` +
+        "Sau khi xác nhận, lịch sử cư trú trong kỳ này sẽ bị khóa phục vụ tính hóa đơn.",
+    );
+    if (!confirmed) return;
+
+    this.certifyingPeriod.set(periodNumber);
+    this.certifyError.set("");
+    this.certifySuccess.set("");
+
+    const note = this.certificationNote().trim();
+    this.rentalService
+      .certifyBillingContext(current.id, periodNumber, {
+        confirmed: true,
+        certificationNote: note || null,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.certifyingPeriod.set(null)),
+      )
+      .subscribe({
+        next: () => {
+          if (this.contract()?.id !== current.id) return;
+          this.certificationNote.set("");
+          this.certifySuccess.set(`Đã xác nhận dữ liệu cư trú kỳ #${periodNumber}.`);
+          this.loadBillingPeriods(current.id);
+        },
+        error: (error: HttpErrorResponse) => {
+          if (this.contract()?.id !== current.id) return;
+          const msg = error.error?.message || error.error?.detail || "";
+          if (error.status === 401 || error.status === 403) {
+            this.certifyError.set("Chỉ chủ sở hữu (OWNER) mới được xác nhận dữ liệu cư trú kỳ hóa đơn.");
+          } else {
+            this.certifyError.set(
+              msg || "Kỳ hóa đơn chưa đủ điều kiện xác nhận cư trú (kỳ chưa kết thúc hoặc thiếu cư trú chính).",
+            );
           }
         },
       });
