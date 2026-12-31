@@ -59,6 +59,9 @@ export class ContractDepositTopupComponent implements OnChanges {
       Number.isSafeInteger(receipt.amount) && receipt.amount > 0 &&
       !this.isApplied(receipt) && (this.remaining === null || receipt.amount <= this.remaining);
   }
+  awaitingCustomer(receipt: ContractDepositTopup): boolean {
+    return receipt.status === "REPORTED" && receipt.paymentMethod === "CASH" && !receipt.customerConfirmedAt;
+  }
   private readonly receiptsLoaded = signal(false);
   readonly verifiedAmount = computed(() => this.receiptsLoaded()
     ? this.receipts().reduce((sum, receipt) => sum + (receipt.status === "OWNER_VERIFIED" ? receipt.amount : 0), 0)
@@ -167,7 +170,9 @@ export class ContractDepositTopupComponent implements OnChanges {
           this.retry!.complete();
           this.amount = null;
           this.message.set(
-            "Đã ghi nhận. Xác nhận tiền thực nhận rồi áp dụng phiếu vào hợp đồng.",
+            this.awaitingCustomer(r)
+              ? "Đã ghi nhận. Khách cần xác nhận giao tiền mặt trong mục Biên nhận tiền cọc."
+              : "Đã ghi nhận. Xác minh tiền thực nhận rồi áp dụng phiếu vào hợp đồng.",
           );
         },
         error: (e) => this.error.set(this.reason(e)),
@@ -175,7 +180,7 @@ export class ContractDepositTopupComponent implements OnChanges {
   }
   verify(r: ContractDepositTopup) {
     if (
-      !this.editable || this.locked || r.contractId !== this.contractId || r.status !== "REPORTED" ||
+      !this.editable || this.locked || r.contractId !== this.contractId || r.status !== "REPORTED" || this.awaitingCustomer(r) ||
       this.busy() || this.loading() ||
       !window.confirm(
         `Xác minh đã nhận đủ ${this.money(r.amount)} đ của khoản thu này?`,
@@ -243,6 +248,8 @@ export class ContractDepositTopupComponent implements OnChanges {
   }
   private reason(e: any): string {
     const code = e.error?.code || e.error?.detail || e.error?.message;
+    if (code === "TOPUP_CASH_CONFIRMATION_REQUIRED")
+      return "Khách chưa xác nhận giao tiền mặt. Tải lại khoản thu sau khi khách xác nhận.";
     if (code === "TOPUP_EXCEEDS_UNCOLLECTED_DEPOSIT")
       return "Khoản thu vượt phần cọc chưa thu. Kiểm tra cả phiếu giữ phòng và các khoản đã thu nhưng chưa áp dụng.";
     if (e.status === 401) return "Phiên đăng nhập đã hết hạn.";

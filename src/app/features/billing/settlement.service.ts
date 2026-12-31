@@ -17,6 +17,7 @@ export class SettlementService {
   execution(id: string) { return this.http.get<Execution>(`${this.url(id)}/execution`); }
   start(id: string) { return this.http.post<Execution>(`${this.url(id)}/execution`, {}); }
   ledger(id: string) { return this.http.get<Ledger>(`${this.url(id)}/ledger`); }
+  progress(id: string) { return this.http.get<Progress>(`${this.url(id)}/ledger/progress`); }
   advance(id: string) { return this.http.post<Progress>(`${this.url(id)}/ledger`, {}); }
   confirm(id: string, body: Confirmation) { return this.http.post<PaymentProof>(`/api/payments/settlements/${encodeURIComponent(id)}/confirm`, body); }
   terminal(id: string, command: 'complete' | 'cancel') { return this.http.post<Terminal>(`${this.url(id)}/${command}`, {}); }

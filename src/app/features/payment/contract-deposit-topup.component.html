@@ -63,13 +63,17 @@
             <td>
               @if (receipt.status === "OWNER_VERIFIED") {
                 <span class="rp-contract-badge">Đã xác minh</span>
+              } @else if (awaitingCustomer(receipt)) {
+                <span class="rp-contract-badge pending">Chờ khách xác nhận</span>
               } @else {
                 <span class="rp-contract-badge pending">Chờ xác minh</span>
               }
             </td>
             @if (editable) {
               <td>
-                @if (receipt.status === "REPORTED") {
+                @if (awaitingCustomer(receipt)) {
+                  <span class="workflow-note">Khách xác nhận trong mục Biên nhận tiền cọc.</span>
+                } @else if (receipt.status === "REPORTED") {
                   <button class="rp-contract-btn secondary" type="button" (click)="verify(receipt)"
                     [disabled]="busy() || locked">Xác minh tiền</button>
                 } @else if (!isApplied(receipt) && remaining !== 0) {

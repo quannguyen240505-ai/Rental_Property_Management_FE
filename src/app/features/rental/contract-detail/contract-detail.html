@@ -118,7 +118,7 @@
     <div class="workflow-heading">
       <h2>Áp dụng cọc giữ phòng</h2>
       @if (item.holdId) {
-        <a class="rp-contract-link" routerLink="/payments/deposit-receipts" [queryParams]="{ holdId: item.holdId }">
+        <a class="rp-contract-btn secondary" routerLink="/payments/deposit-receipts" [queryParams]="{ holdId: item.holdId }">
           Xem phiếu thu giữ phòng
         </a>
       }

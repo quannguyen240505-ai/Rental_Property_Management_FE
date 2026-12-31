@@ -196,9 +196,12 @@ tbody tr:hover {
 }
 
 .settlement > header p,
-.settlement > header a,
 .settlement > header .eyebrow {
     color: #d1fae5;
+}
+
+.settlement > header .finance-nav {
+    margin-top: 12px;
 }
 
 .settlement .totals {

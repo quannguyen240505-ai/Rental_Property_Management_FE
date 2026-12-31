@@ -1,4 +1,4 @@
-﻿import { signal } from "@angular/core";
+import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router, UrlTree } from "@angular/router";
 import { provideHttpClient, withInterceptors } from "@angular/common/http";
@@ -72,6 +72,7 @@ describe("Personal receipt UI after CUSTOMER to TENANT promotion", () => {
   let api: {
     myReceipts: ReturnType<typeof vi.fn>;
     confirmCash: ReturnType<typeof vi.fn>;
+    confirmTopupCash: ReturnType<typeof vi.fn>;
     availableCash: ReturnType<typeof vi.fn>;
     handovers: ReturnType<typeof vi.fn>;
     createHandover: ReturnType<typeof vi.fn>;
@@ -84,6 +85,7 @@ describe("Personal receipt UI after CUSTOMER to TENANT promotion", () => {
     api = {
       myReceipts: vi.fn().mockReturnValue(of([receipt])),
       confirmCash: vi.fn().mockReturnValue(of(receipt)),
+      confirmTopupCash: vi.fn(),
       availableCash: vi.fn().mockReturnValue(of([])),
       handovers: vi.fn().mockReturnValue(of([])),
       createHandover: vi.fn(),
@@ -203,6 +205,23 @@ describe("Personal receipt UI after CUSTOMER to TENANT promotion", () => {
     expect(fixture.nativeElement.querySelector(".cash-note").textContent).toContain(
       "Bạn đã xác nhận giao tiền mặt",
     );
+  });
+  it("confirms a top-up through its own action and reloads before owner verification", () => {
+    const topup = { ...receipt, contractId: "contract", receipt: { ...receipt.receipt, status: "REPORTED" } };
+    const result = { ...topup, customerConfirmed: true };
+    api.confirmTopupCash.mockReturnValue(of(result));
+    api.myReceipts.mockReturnValueOnce(of([topup])).mockReturnValueOnce(of([result]));
+    const fixture = render();
+    expect(fixture.nativeElement.textContent).toContain("Cọc bổ sung hợp đồng");
+    const dialog = open(fixture.nativeElement);
+    fixture.detectChanges();
+    acknowledge(dialog);
+    fixture.detectChanges();
+    send(dialog);
+    fixture.detectChanges();
+    expect(api.confirmTopupCash).toHaveBeenCalledExactlyOnceWith("old-receipt");
+    expect(api.confirmCash).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain("Chờ chủ trọ xác minh");
   });
   it.each(["BANK_TRANSFER", "CANCELLED", "ALREADY_CONFIRMED"])(
     "keeps the existing CUSTOMER non-confirmable UI case %s",
@@ -416,9 +435,9 @@ describe("Personal receipt HTTP identity boundary", () => {
     TestBed.inject(PaymentService)
       .myReceipts()
       .subscribe((rows) => expect(rows).toEqual([receipt]));
-    const request = http.expectOne("/api/deposit-receipts/me");
+    const request = http.expectOne("/api/deposit-receipts/me?includeTopups=true");
     expect(request.request.method).toBe("GET");
-    expect(request.request.params.keys()).toEqual([]);
+    expect(request.request.params.keys()).toEqual(["includeTopups"]);
     expect(request.request.body).toBeNull();
     expect(request.request.headers.get("Authorization")).toBe("Bearer fresh-tenant-token");
     expect(request.request.headers.has("X-User-Id")).toBe(false);

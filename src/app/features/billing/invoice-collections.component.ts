@@ -85,7 +85,11 @@ type CollectionBody = { amount: number; paymentMethod: "CASH" | "BANK_TRANSFER";
             <button type="button" [disabled]="busy() || !actorId" (click)="verify(row)">Xác minh collection</button>
           }
           @if (row.status === "RECONCILIATION_REQUIRED") {
-            <p class="notice">Cần đối soát. Chưa áp dụng ledger; approval chưa bị tiêu thụ.</p>
+            <p class="notice">
+              <strong>Cần đối soát</strong> @if (isOwner()) { <code>RECONCILIATION_REQUIRED</code> }
+              · {{ discrepancyLabel(row.verificationDiscrepancyCode ?? row.discrepancyCode ?? "UNKNOWN") }}.
+              Khoản thu chưa được áp dụng vào hóa đơn. Công nợ và phê duyệt chưa thay đổi.
+            </p>
           }
           @if (row.status === "APPLIED") {
             <p class="success">Ledger đã áp dụng {{ row.paymentApplicationId }}. Trạng thái hóa đơn được tải lại từ Billing.</p>

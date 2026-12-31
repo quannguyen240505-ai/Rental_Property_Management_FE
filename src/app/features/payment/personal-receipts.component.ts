@@ -32,7 +32,7 @@ function awaitsCashConfirmation(row: CustomerReceipt): boolean {
   return (
     row.customerConfirmed === false &&
     row.receipt.paymentMethod === "CASH" &&
-    confirmableStatuses.has(row.receipt.status)
+    (row.contractId ? row.receipt.status === "REPORTED" : confirmableStatuses.has(row.receipt.status))
   );
 }
 
@@ -146,6 +146,9 @@ export class PersonalReceiptsComponent {
   }
 
   statusLabel(row: CustomerReceipt): string {
+    if (row.contractId && row.receipt.status === "REPORTED") {
+      return awaitsCashConfirmation(row) ? "Chờ xác nhận giao tiền" : "Chờ chủ trọ xác minh";
+    }
     return row.receipt.status === "CUSTOMER_CONFIRMED" && !row.customerConfirmed
       ? "Chờ xác nhận giao tiền"
       : receiptStatusLabel(row.receipt.status);
@@ -284,14 +287,14 @@ export class PersonalReceiptsComponent {
     const id = row.receipt.id;
     this.submitting.set(true);
     this.dialogError.set("");
-    this.writeRequest = this.payment
-      .confirmCash(id)
+    const request = row.contractId ? this.payment.confirmTopupCash(id) : this.payment.confirmCash(id);
+    this.writeRequest = request
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (updated) => {
           if (session !== this.session()) return;
           this.submitting.set(false);
-          if (updated?.receipt?.id !== id || updated.customerConfirmed !== true) {
+          if (updated?.receipt?.id !== id || updated.contractId !== row.contractId || updated.customerConfirmed !== true) {
             this.checkAfterError(
               session,
               id,

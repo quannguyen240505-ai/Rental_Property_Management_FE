@@ -1,0 +1,23 @@
+.finance-nav {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 40px;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border: 1px solid #b8c9ce;
+  border-radius: 9px;
+  background: #fff;
+  color: #176b60;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.finance-nav:hover {
+  background: #f1f8f6;
+}
+
+.finance-nav:focus-visible {
+  outline: 2px solid #14b8a6;
+  outline-offset: 2px;
+}

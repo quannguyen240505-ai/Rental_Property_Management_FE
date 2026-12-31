@@ -1,5 +1,7 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, catchError, finalize, map, of, switchMap, throwError } from 'rxjs';
@@ -9,10 +11,10 @@ import { RentalService } from '../rental/rental.service';
 import { CheckoutSettlement } from '../rental/rental.model';
 import { BillingService } from './billing.service';
 import { Invoice } from './billing.models';
-import { formatVnd } from '../../shared/vnd-money.directive';
-import { Confirmation, Deduction, Draft, Execution, Ledger, PaymentProof, Preview, actualTime, pendingObligation, validVnd } from './settlement.models';
+import { formatVnd, VndMoneyDirective } from '../../shared/vnd-money.directive';
+import { Deduction, Draft, Execution, Ledger, PaymentProof, PendingConfirmation, Preview, actualTime, confirmationOutcome, pendingObligation, sameSettlement, validVnd } from './settlement.models';
 import { SettlementService } from './settlement.service';
-@Component({ selector: 'app-settlement', standalone: true, imports: [FormsModule, ContractPickerComponent], templateUrl: './settlement.component.html', styleUrl: './settlement.component.css' })
+@Component({ selector: 'app-settlement', standalone: true, imports: [DatePipe, FormsModule, RouterLink, VndMoneyDirective, ContractPickerComponent], templateUrl: './settlement.component.html', styleUrls: ['./settlement.component.css', './finance-navigation.css'] })
 export class SettlementComponent {
   private api = inject(SettlementService);
   private rental = inject(RentalService);
@@ -30,15 +32,26 @@ export class SettlementComponent {
   deductions: Deduction[] = []; period = 1; finalInvoiceId = ''; noDuplicate = false;
   reference = ''; receivedAt = ''; method: 'CASH' | 'BANK_TRANSFER' = 'BANK_TRANSFER'; actualConfirmed = false;
   terminalConfirmed = false; draftMissing = false; dirty = false;
-  retry: Confirmation | null = null;
+  retry: PendingConfirmation | null = null;
   status() { return this.state()?.status ?? this.draft()?.status ?? ''; }
+  label(status: string | undefined): string {
+    const labels: Record<string, string> = {
+      ACTIVE: 'Đang hiệu lực', ENDED: 'Đã kết thúc',
+      DRAFT: 'Bản nháp', APPROVED: 'Đã duyệt', PROCESSING: 'Đang xử lý',
+      READY_FOR_COMPLETION: 'Đủ điều kiện hoàn tất', COMPLETED: 'Đã hoàn tất', CANCELLED: 'Đã hủy',
+      HOLD_PENDING: 'Chờ xác nhận giữ cọc', HELD: 'Đã giữ cọc', NO_DEPOSIT: 'Không có cọc cần giữ',
+      NOT_REQUIRED: 'Không phát sinh', PENDING: 'Chờ chứng từ', CONFIRMED: 'Đã xác nhận',
+      ISSUED: 'Đã phát hành', PARTIALLY_PAID: 'Đã trả một phần', OVERDUE: 'Quá hạn', PAID: 'Đã thanh toán',
+    };
+    return status && Object.hasOwn(labels, status) ? labels[status] : 'Chưa có thông tin';
+  }
   plan() { return this.state()?.plan ?? this.preview()?.plan ?? null; }
   obligation() { const p = this.state()?.plan; return p && this.status() === 'PROCESSING' ? pendingObligation(p, this.proof()) : null; }
   amount() { const p = this.state()?.plan; return this.obligation() === 'REFUND' ? p?.refundDueAmount ?? 0 : p?.additionalDueAmount ?? 0; }
   resetPreview() { this.preview.set(null); this.noDuplicate = false; }
   editDeductions() { this.dirty = true; this.resetPreview(); }
   select(row: ContractSelection | null) {
-    if (this.busy() || !this.owner()) return;
+    if (this.busy() || !this.owner() || this.retry) return;
     this.selected = row; this.checkout.set(null); this.draft.set(null); this.state.set(null); this.ledger.set(null); this.proof.set(null);
     this.deductions = []; this.draftMissing = false; this.dirty = false; this.resetPreview(); this.invoices.set([]); this.finalInvoiceId = ''; this.period = 1;
     this.clearEvidence(); this.terminalConfirmed = false; this.error.set(''); this.notice.set('');
@@ -65,10 +78,35 @@ export class SettlementComponent {
       if (checkout.contractId !== id || !checkout.id) return throwError(() => new Error('CHECKOUT_IDENTITY_MISMATCH'));
       return this.api.draft(checkout.id).pipe(catchError(e => e.status === 404 ? of(null) : throwError(() => e)),
         switchMap(draft => draft && draft.status !== 'DRAFT' ? this.api.execution(draft.settlementId).pipe(map(state => ({ checkout, draft, state }))) : of({ checkout, draft, state: null })));
+    }), switchMap(result => {
+      const plan = result.state?.plan;
+      if (!plan) return of({ ...result, progress: null, progressFailed: false });
+      if (plan.contractId !== id || plan.checkoutId !== result.checkout.id || plan.settlementId !== result.draft?.settlementId) {
+        return throwError(() => new Error('SETTLEMENT_IDENTITY_MISMATCH'));
+      }
+      return this.api.progress(plan.settlementId).pipe(
+        map(progress => {
+          const { billing, payment } = progress;
+          if (!sameSettlement(billing, plan) || (payment && !sameSettlement(payment, plan))) {
+            throw new Error('SETTLEMENT_PROGRESS_IDENTITY_MISMATCH');
+          }
+          return { ...result, progress, progressFailed: false };
+        }),
+        catchError(() => of({ ...result, progress: null, progressFailed: true })),
+      );
     })), result => {
       this.checkout.set(result.checkout); this.draft.set(result.draft); this.state.set(result.state); this.ledger.set(null);
       this.draftMissing = !result.draft; this.deductions = (result.draft?.deductions ?? []).map(x => ({ ...x }));
       this.notice.set(result.draft ? 'Đã tải trạng thái đã lưu.' : 'Chưa tìm thấy bản nháp. Kiểm tra API nếu đã từng lưu.');
+      if (result.progressFailed) {
+        this.error.set('Chưa tải được sổ quyết toán và chứng từ. Hãy tải lại trạng thái để đối chiếu.');
+      }
+      if (result.progress) {
+        const { billing, payment } = result.progress;
+        this.ledger.set(billing);
+        this.proof.set(payment);
+        if (this.retry) this.reconcileConfirmation(payment);
+      }
     });
   }
   save() {
@@ -106,14 +144,32 @@ export class SettlementComponent {
     this.run(this.api.advance(s.plan.settlementId), v => { this.ledger.set(v.billing); this.proof.set(v.payment); this.notice.set('Đã đối soát ledger và nghĩa vụ Payment.'); });
   }
   clearEvidence() { this.reference = ''; this.receivedAt = ''; this.actualConfirmed = false; this.retry = null; }
+  private reconcileConfirmation(proof: PaymentProof | null) {
+    if (!this.retry) return;
+    const outcome = confirmationOutcome(this.retry, proof);
+    if (outcome === 'unresolved') {
+      this.notice.set('Chưa đủ bằng chứng để xác nhận kết quả của yêu cầu trước.');
+      return;
+    }
+    this.clearEvidence();
+    this.notice.set(outcome === 'matched'
+      ? 'Đã đối chiếu chứng từ Payment khớp với yêu cầu trước.'
+      : 'Payment đã xác nhận chứng từ bằng một yêu cầu khác.');
+  }
   confirmPayment() {
-    const s = this.state(), obligation = this.obligation(); if (!s || !obligation || !this.actualConfirmed) return;
+    const s = this.state(), obligation = this.obligation(); if (this.busy() || !this.owner() || !s || !obligation || !this.actualConfirmed) return;
     const actualAt = actualTime(this.receivedAt), reference = this.reference.trim(), amount = this.amount();
     if (!actualAt || !reference || reference.length > 255 || !validVnd(amount) || amount <= 0) { this.error.set('Nhập chứng từ và thời điểm thực giao dịch hợp lệ (giờ Việt Nam).'); return; }
     const payload = { obligation, amount, method: this.method, evidenceReference: reference, actualAt };
-    if (this.retry && (this.retry.obligation !== obligation || this.retry.amount !== amount || this.retry.method !== this.method || this.retry.evidenceReference !== reference || this.retry.actualAt !== actualAt)) { this.error.set('Yêu cầu trước chưa rõ kết quả. Đối soát trước khi sửa chứng từ.'); return; }
-    this.retry ??= { ...payload, operationId: crypto.randomUUID() };
-    this.run(this.api.confirm(s.plan.settlementId, this.retry), proof => { this.proof.set(proof); this.clearEvidence(); this.notice.set('Payment đã trả chứng từ xác nhận. Tiếp tục đối soát ledger.'); });
+    const pending = this.retry;
+    const previous = pending?.request;
+    if (pending && previous && (!sameSettlement(pending.identity, s.plan) || previous.obligation !== obligation || previous.amount !== amount || previous.method !== this.method || previous.evidenceReference !== reference || previous.actualAt !== actualAt)) { this.error.set('Yêu cầu trước chưa rõ kết quả. Đối soát trước khi sửa chứng từ.'); return; }
+    this.retry ??= { identity: { settlementId: s.plan.settlementId, checkoutId: s.plan.checkoutId, contractId: s.plan.contractId }, request: { ...payload, operationId: crypto.randomUUID() } };
+    this.proof.set(null);
+    this.run(this.api.confirm(s.plan.settlementId, this.retry.request), proof => {
+      if (proof && sameSettlement(proof, s.plan)) this.proof.set(proof);
+      this.reconcileConfirmation(proof);
+    });
   }
   finish(command: 'complete' | 'cancel') {
     const s = this.state(); if (!s || !this.terminalConfirmed) return;

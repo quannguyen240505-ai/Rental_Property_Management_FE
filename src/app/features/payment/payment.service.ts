@@ -20,6 +20,7 @@ export interface DepositReceipt {
 export interface CustomerReceipt {
   receipt: DepositReceipt;
   customerConfirmed: boolean;
+  contractId?: string;
 }
 export interface CashItem {
   receiptId: string;
@@ -85,6 +86,7 @@ export interface ContractDepositTopup {
   evidenceUrl: string | null;
   idempotencyKey: string;
   status: "REPORTED" | "OWNER_VERIFIED";
+  customerConfirmedAt?: string | null;
 }
 export interface CreateTopup {
   amount: number;
@@ -96,10 +98,18 @@ export interface CreateTopup {
 export class PaymentService {
   private readonly http = inject(HttpClient);
   myReceipts() {
-    return this.http.get<CustomerReceipt[]>("/api/deposit-receipts/me");
+    return this.http.get<CustomerReceipt[]>("/api/deposit-receipts/me", {
+      params: { includeTopups: true },
+    });
   }
   confirmCash(id: string) {
     return this.http.post<CustomerReceipt>(`/api/deposit-receipts/${encodeURIComponent(id)}/customer-confirm`, {});
+  }
+  confirmTopupCash(id: string) {
+    return this.http.post<CustomerReceipt>(
+      `/api/deposit-receipts/${encodeURIComponent(id)}/topup-customer-confirm`,
+      {},
+    );
   }
   availableCash() {
     return this.http.get<CashItem[]>("/api/cash-handovers/available");

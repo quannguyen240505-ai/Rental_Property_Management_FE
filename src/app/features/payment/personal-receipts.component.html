@@ -106,8 +106,11 @@
                     ></span>
                     <div>
                       <h3 [id]="'receipt-' + item.id">
-                        {{ roomFor(row)?.title || roomFor(row)?.code || "Biên nhận tiền cọc" }}
+                        {{ row.contractId ? "Cọc bổ sung hợp đồng" : roomFor(row)?.title || roomFor(row)?.code || "Biên nhận tiền cọc" }}
                       </h3>
+                      @if (row.contractId ? roomFor(row) : undefined; as room) {
+                        <p>{{ room.title || room.code }}</p>
+                      }
                       @if (roomFor(row)?.propertyName; as property) {
                         <p>{{ property }}</p>
                       }
@@ -127,7 +130,8 @@
                   </div>
                 </dl>
                 @if (
-                  item.paymentMethod === "CASH" && (row.customerConfirmed || item.status !== "CANCELLED")
+                  item.paymentMethod === "CASH" &&
+                  (row.customerConfirmed || (row.contractId ? item.status === "REPORTED" : item.status !== "CANCELLED"))
                 ) {
                   <p class="cash-note" [class.confirmed]="row.customerConfirmed">
                     <svg class="icon" aria-hidden="true">
@@ -179,6 +183,12 @@
                         <dd>{{ item.holdId }}</dd>
                       </div>
                     }
+                    @if (row.contractId) {
+                      <div>
+                        <dt>Mã hợp đồng</dt>
+                        <dd>{{ row.contractId }}</dd>
+                      </div>
+                    }
                   </dl>
                 </details>
               </article>
@@ -214,6 +224,12 @@
           <span>Số tiền trên biên nhận</span><strong>{{ money(row.receipt.amount) }} ₫</strong>
         </div>
         <dl>
+          @if (row.contractId) {
+            <div>
+              <dt>Khoản thu</dt>
+              <dd>Cọc bổ sung hợp đồng</dd>
+            </div>
+          }
           <div>
             <dt>Phương thức</dt>
             <dd>{{ method(row.receipt.paymentMethod) }}</dd>

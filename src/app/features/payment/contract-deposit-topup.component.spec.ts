@@ -109,6 +109,12 @@ describe("Contract deposit top-up flow", () => {
     component.verify(reported);
     expect(payment.verifyTopup).not.toHaveBeenCalled();
   });
+  it("waits for customer confirmation before verifying a cash top-up", () => {
+    component.verify(reported);
+    expect(payment.verifyTopup).not.toHaveBeenCalled();
+    component.verify({ ...reported, customerConfirmedAt: "2026-12-31T02:30:00" });
+    expect(payment.verifyTopup).toHaveBeenCalledExactlyOnceWith("contract", "receipt");
+  });
   it("requests a fresh balance and leaves the receipt unconfirmed after an apply timeout", () => {
     const receipt = { ...reported, status: "OWNER_VERIFIED" as const };
     const reload = vi.spyOn(component.depositRefreshRequested, "emit");
