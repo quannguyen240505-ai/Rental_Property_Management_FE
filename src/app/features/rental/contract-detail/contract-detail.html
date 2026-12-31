@@ -59,13 +59,17 @@
 
     </div>
 
-    @if (item.status === "DRAFT") {
+    @if (draftManagementEnabled && item.status === "DRAFT") {
       <div class="draft-management" style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e2e8f0;">
         @if (draftError()) {
           <p class="rp-contract-notice error" role="alert">{{ draftError() }}</p>
         }
         @if (draftSuccess()) {
           <p class="rp-contract-notice success" role="status">{{ draftSuccess() }}</p>
+        }
+        @if (draftReloadRequired()) {
+          <button type="button" class="rp-contract-btn secondary" (click)="loadContract(item.id)"
+            [disabled]="loading() || draftReconciling()">Tải lại hợp đồng</button>
         }
 
         @if (!editingDraft()) {

@@ -1,4 +1,5 @@
 import { RentalDatePipe, formatRentalDate, parseVietnameseDate } from "../rental-date";
+import { DRAFT_MANAGEMENT_ENABLED } from "../draft-management.config";
 import { ContractDepositTopupComponent } from "../../payment/contract-deposit-topup.component";
 import { finalize, forkJoin, map, of } from "rxjs";
 import { DemoDataService } from "../../../shared/demo-data.service";
@@ -270,10 +271,16 @@ export class ContractDetail implements OnInit {
   readonly activating = signal(false);
   readonly activateError = signal("");
 
+  readonly draftManagementEnabled = inject(DRAFT_MANAGEMENT_ENABLED);
+  private contractLoadEpoch = 0;
+
   readonly editingDraft = signal(false);
   readonly draftSaving = signal(false);
   readonly draftCancelling = signal(false);
-  readonly draftBusy = computed(() => this.draftSaving() || this.draftCancelling());
+  readonly draftReconciling = signal(false);
+  readonly draftReloadRequired = signal(false);
+  readonly draftBusy = computed(() =>
+    this.draftSaving() || this.draftCancelling() || this.draftReconciling());
   readonly draftError = signal("");
   readonly draftSuccess = signal("");
   readonly editStartDate = signal("");
@@ -282,8 +289,15 @@ export class ContractDetail implements OnInit {
   readonly editDepositRequired = signal("");
 
   readonly draftActionBlock = computed(() => {
+    if (!this.draftManagementEnabled) {
+      return "Tính năng sửa/hủy hợp đồng nháp hiện đang tắt để bảo vệ an toàn tiền cọc liên dịch vụ.";
+    }
     const item = this.contract();
     if (!item || item.status !== "DRAFT") return "Chỉ hợp đồng nháp mới được sửa hoặc hủy.";
+    if (this.draftReconciling()) return "Đang tải lại hợp đồng để đối chiếu trạng thái…";
+    if (this.draftReloadRequired()) {
+      return "Chưa đối chiếu được trạng thái mới nhất của hợp đồng. Vui lòng tải lại hợp đồng trước khi thao tác.";
+    }
     if (typeof item.version !== "number") return "Thiếu thông tin phiên bản hợp đồng. Vui lòng tải lại trang.";
     if (item.holdId) return "Hợp đồng đang gắn lượt giữ phòng (Hold). Không tự sửa hoặc hủy — cần phối hợp xử lý Hold trước.";
     if (this.depositLoading()) return "Đang kiểm tra sổ tiền cọc của hợp đồng…";
@@ -294,12 +308,16 @@ export class ContractDetail implements OnInit {
       return "Hợp đồng đã có tiền cọc áp dụng. Không được tự sửa hoặc hủy trực tiếp.";
     }
     const topups = this.topupPanel();
-    if (topups && topups.contractId === item.id) {
-      if (topups.loading()) return "Đang kiểm tra phiếu thu cọc bổ sung từ Payment…";
-      if (topups.error()) return "Chưa xác minh được phiếu thu cọc bổ sung từ Payment. Không thể sửa hoặc hủy.";
-      if (topups.receipts().length > 0) {
-        return "Đã có phiếu thu cọc bổ sung bên Payment (kể cả chưa áp dụng vào sổ cọc Rental). Không được tự sửa hoặc hủy trực tiếp.";
-      }
+    if (!topups || topups.contractId !== item.id) {
+      return "Đang khởi tạo đối chiếu phiếu thu cọc bổ sung từ Payment…";
+    }
+    if (topups.loading()) return "Đang kiểm tra phiếu thu cọc bổ sung từ Payment…";
+    if (topups.error()) return "Chưa xác minh được phiếu thu cọc bổ sung từ Payment. Không thể sửa hoặc hủy.";
+    if (topups.verifiedAmount() === null) {
+      return "Chưa tải xong danh sách phiếu thu cọc bổ sung từ Payment.";
+    }
+    if (topups.receipts().length > 0) {
+      return "Đã có phiếu thu cọc bổ sung bên Payment (kể cả chưa áp dụng vào sổ cọc Rental). Không được tự sửa hoặc hủy trực tiếp.";
     }
     return "";
   });
@@ -337,6 +355,7 @@ export class ContractDetail implements OnInit {
   }
 
   loadContract(id: string): void {
+    ++this.contractLoadEpoch;
     ++this.depositRequest;
     this.depositLoading.set(false);
     this.loading.set(true);
@@ -346,6 +365,10 @@ export class ContractDetail implements OnInit {
     this.depositSummary.set(null);
     this.appliedReceipts.set([]);
     this.editingDraft.set(false);
+    this.draftSaving.set(false);
+    this.draftCancelling.set(false);
+    this.draftReconciling.set(false);
+    this.draftReloadRequired.set(false);
     this.draftError.set("");
     this.draftSuccess.set("");
     this.feesPreview.set(null);
@@ -496,21 +519,35 @@ export class ContractDetail implements OnInit {
     this.draftError.set("");
     this.draftSuccess.set("");
 
+    const targetId = current.id;
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === targetId;
+
     this.rentalService
-      .updateDraft(current.id, payload)
+      .updateDraft(targetId, payload)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.draftSaving.set(false)),
+        finalize(() => { if (isCurrent()) this.draftSaving.set(false); }),
       )
       .subscribe({
         next: (updated) => {
+          if (!isCurrent()) return;
+          if (updated?.id !== targetId) {
+            this.draftReloadRequired.set(true);
+            this.draftError.set("Phản hồi cập nhật không khớp hợp đồng hiện tại. Vui lòng tải lại hợp đồng.");
+            this.refreshContractAfterConflict(targetId, epoch);
+            return;
+          }
           this.contract.set(updated);
           this.editingDraft.set(false);
+          this.feesPreview.set(null);
+          this.feesSuccess.set("");
           this.draftSuccess.set("Đã cập nhật điều khoản hợp đồng nháp.");
           this.loadDepositSummary(updated.id);
         },
         error: (error: HttpErrorResponse) => {
-          this.handleDraftMutationError(error, current.id, "Không thể cập nhật hợp đồng nháp.");
+          if (!isCurrent()) return;
+          this.handleDraftMutationError(error, targetId, epoch, "Không thể cập nhật hợp đồng nháp.");
         },
       });
   }
@@ -535,20 +572,33 @@ export class ContractDetail implements OnInit {
     this.draftError.set("");
     this.draftSuccess.set("");
 
+    const targetId = current.id;
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === targetId;
+
     this.rentalService
-      .cancelDraft(current.id, { expectedVersion: current.version })
+      .cancelDraft(targetId, { expectedVersion: current.version })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.draftCancelling.set(false)),
+        finalize(() => { if (isCurrent()) this.draftCancelling.set(false); }),
       )
       .subscribe({
         next: (updated) => {
+          if (!isCurrent()) return;
+          if (updated?.id !== targetId) {
+            this.draftReloadRequired.set(true);
+            this.draftError.set("Phản hồi hủy không khớp hợp đồng hiện tại. Vui lòng tải lại hợp đồng.");
+            this.refreshContractAfterConflict(targetId, epoch);
+            return;
+          }
           this.contract.set(updated);
           this.editingDraft.set(false);
+          this.feesPreview.set(null);
           this.draftSuccess.set("Đã hủy hợp đồng nháp.");
         },
         error: (error: HttpErrorResponse) => {
-          this.handleDraftMutationError(error, current.id, "Không thể hủy hợp đồng nháp.");
+          if (!isCurrent()) return;
+          this.handleDraftMutationError(error, targetId, epoch, "Không thể hủy hợp đồng nháp.");
         },
       });
   }
@@ -560,7 +610,12 @@ export class ContractDetail implements OnInit {
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
   }
 
-  private handleDraftMutationError(error: HttpErrorResponse, contractId: string, fallback: string): void {
+  private handleDraftMutationError(
+    error: HttpErrorResponse,
+    contractId: string,
+    epoch: number,
+    fallback: string,
+  ): void {
     const code = error.error?.message || error.error?.detail || "";
     if (error.status === 401) {
       this.draftError.set("Phiên đăng nhập đã hết hạn.");
@@ -574,33 +629,55 @@ export class ContractDetail implements OnInit {
       this.draftError.set(code || "Dữ liệu không hợp lệ.");
       return;
     }
+    if (error.status === 503 && code === "DRAFT_MANAGEMENT_DISABLED") {
+      this.draftError.set("Tính năng sửa/hủy hợp đồng nháp hiện đang tạm khóa từ hệ thống.");
+      return;
+    }
     if (error.status === 409) {
       this.draftError.set(this.mapDraftConflictMessage(code));
-      this.refreshContractAfterConflict(contractId);
+      this.refreshContractAfterConflict(contractId, epoch);
       return;
     }
     if (error.status === 0 || error.status === 408 || error.status >= 500) {
       this.draftError.set(
-        "Chưa xác định được kết quả thao tác do lỗi mạng hoặc máy chủ. Hệ thống sẽ tải lại hợp đồng để bạn kiểm tra trước khi thử lại.",
+        "Chưa xác định được kết quả thao tác do lỗi mạng hoặc máy chủ. Hệ thống đang tải lại hợp đồng để đối chiếu trước khi thao tác tiếp.",
       );
-      this.refreshContractAfterConflict(contractId);
+      this.refreshContractAfterConflict(contractId, epoch);
       return;
     }
     this.draftError.set(fallback);
   }
 
-  private refreshContractAfterConflict(contractId: string): void {
+  private refreshContractAfterConflict(contractId: string, epoch: number = this.contractLoadEpoch): void {
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === contractId;
+    this.draftReconciling.set(true);
     this.rentalService
       .getContractById(contractId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => { if (epoch === this.contractLoadEpoch) this.draftReconciling.set(false); }),
+      )
       .subscribe({
         next: (fresh) => {
+          if (!isCurrent()) return;
+          if (fresh?.id !== contractId) {
+            this.draftReloadRequired.set(true);
+            this.draftError.set("Dữ liệu tải lại không khớp hợp đồng hiện tại. Vui lòng tải lại trang.");
+            return;
+          }
+          const prevStart = this.contract()?.startDate;
+          this.draftReloadRequired.set(false);
           this.contract.set(fresh);
           if (fresh.status !== "DRAFT") this.editingDraft.set(false);
+          if (prevStart && fresh.startDate !== prevStart) this.feesPreview.set(null);
           this.loadDepositSummary(fresh.id);
         },
         error: () => {
-          // Keep current conflict message visible so the user knows to reload manually.
+          if (!isCurrent()) return;
+          this.draftReloadRequired.set(true);
+          this.draftError.set(
+            "Không thể tải lại trạng thái mới nhất của hợp đồng sau xung đột/lỗi mạng. Vui lòng tải lại hợp đồng trước khi thao tác tiếp.",
+          );
         },
       });
   }

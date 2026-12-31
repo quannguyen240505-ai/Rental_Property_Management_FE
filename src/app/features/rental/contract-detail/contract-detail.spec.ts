@@ -1,11 +1,13 @@
 import { provideHttpClient } from "@angular/common/http";
 
+import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, Router } from "@angular/router";
-import { of, throwError } from "rxjs";
+import { of, Subject, throwError } from "rxjs";
 import { vi } from "vitest";
 
 import { ContractDetail } from "./contract-detail";
+import { DRAFT_MANAGEMENT_ENABLED } from "../draft-management.config";
 import { DemoDataService } from "../../../shared/demo-data.service";
 import { PaymentService } from "../../payment/payment.service";
 import { RoomService } from "../../rooms/room.service";
@@ -385,10 +387,91 @@ describe("ContractDetail", () => {
       depositRemaining: 7000000,
     };
 
-    it("edits an eligible DRAFT with dd/MM/yyyy parsed to ISO and expectedVersion", () => {
+    let mockTopupPanel: ReturnType<typeof signal<unknown>>;
+    const setTopupPanel = (overrides?: Partial<{
+      contractId: string;
+      loading: boolean;
+      error: string;
+      verifiedAmount: number | null;
+      receipts: unknown[];
+      busy: boolean;
+    }>) => {
+      if (!mockTopupPanel) {
+        mockTopupPanel = signal<unknown>(undefined);
+        (component as unknown as { topupPanel: unknown }).topupPanel = mockTopupPanel;
+      }
+      const panel = overrides === undefined ? undefined : {
+        contractId: overrides.contractId ?? "contract-1",
+        loading: () => overrides.loading ?? false,
+        error: () => overrides.error ?? "",
+        verifiedAmount: () => overrides.verifiedAmount !== undefined ? overrides.verifiedAmount : 0,
+        receipts: () => overrides.receipts ?? [],
+        busy: () => overrides.busy ?? false,
+      };
+      mockTopupPanel.set(panel);
+    };
+
+    beforeEach(() => {
+      mockTopupPanel = signal<unknown>(undefined);
+      (component as unknown as { topupPanel: unknown }).topupPanel = mockTopupPanel;
+    });
+
+    const enableDraftManagement = () => {
+      Object.defineProperty(component, "draftManagementEnabled", { value: true, configurable: true });
+    };
+
+    it("fails closed by default when DRAFT_MANAGEMENT_ENABLED is false", () => {
+      component.contract.set({ ...mockContract, version: 0 });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+      setTopupPanel({});
+
+      expect(component.draftManagementEnabled).toBe(false);
+      expect(component.draftActionBlock()).toContain("tắt");
+      component.openDraftEdit();
+      component.cancelDraft();
+      expect(component.editingDraft()).toBe(false);
+      expect(rentalService.updateDraft).not.toHaveBeenCalled();
+      expect(rentalService.cancelDraft).not.toHaveBeenCalled();
+    });
+
+    it("fails closed when topupPanel is missing, mismatched, loading, errored, unloaded, or has receipts", () => {
+      enableDraftManagement();
+      component.contract.set({ ...mockContract, version: 0 });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+
+      setTopupPanel(undefined);
+      expect(component.draftActionBlock()).toContain("Payment");
+
+      setTopupPanel({ contractId: "other-contract" });
+      expect(component.draftActionBlock()).toContain("Payment");
+
+      setTopupPanel({ loading: true });
+      expect(component.draftActionBlock()).toContain("Đang kiểm tra");
+
+      setTopupPanel({ error: "Payment unavailable" });
+      expect(component.draftActionBlock()).toContain("Chưa xác minh");
+
+      setTopupPanel({ verifiedAmount: null });
+      expect(component.draftActionBlock()).toContain("Chưa tải xong");
+
+      setTopupPanel({ receipts: [{ id: "topup-1", status: "REPORTED" }] });
+      expect(component.draftActionBlock()).toContain("phiếu thu cọc bổ sung");
+
+      setTopupPanel({ receipts: [], verifiedAmount: 0 });
+      expect(component.draftActionBlock()).toBe("");
+    });
+
+    it("edits an eligible DRAFT with dd/MM/yyyy parsed to ISO, expectedVersion, and clears stale fees preview", () => {
+      enableDraftManagement();
+      setTopupPanel({});
       component.contract.set({ ...mockContract, version: 2 });
       component.depositSummary.set(emptyDeposit);
       component.appliedReceipts.set([]);
+      component.previewApplicableFees();
+      expect(component.feesPreview()).not.toBeNull();
+
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
       const updated = {
         ...mockContract,
@@ -418,10 +501,13 @@ describe("ContractDetail", () => {
       expect(component.contract()?.endDate).toBe("2027-05-01");
       expect(component.contract()?.version).toBe(3);
       expect(component.editingDraft()).toBe(false);
+      expect(component.feesPreview()).toBeNull();
       confirm.mockRestore();
     });
 
     it("cancels an eligible DRAFT with confirmation and expectedVersion", () => {
+      enableDraftManagement();
+      setTopupPanel({});
       component.contract.set({ ...mockContract, version: 1 });
       component.depositSummary.set(emptyDeposit);
       component.appliedReceipts.set([]);
@@ -438,6 +524,8 @@ describe("ContractDetail", () => {
     });
 
     it("blocks edit and cancel for hold-linked DRAFT and applied-deposit DRAFT", () => {
+      enableDraftManagement();
+      setTopupPanel({});
       component.contract.set({ ...mockContract, holdId: "hold-1" });
       component.depositSummary.set(emptyDeposit);
       component.appliedReceipts.set([]);
@@ -455,6 +543,8 @@ describe("ContractDetail", () => {
     });
 
     it("blocks edit when applicable fees are confirmed", () => {
+      enableDraftManagement();
+      setTopupPanel({});
       component.contract.set({ ...mockContract, applicableFeesStatus: "CONFIRMED" });
       component.depositSummary.set(emptyDeposit);
       component.appliedReceipts.set([]);
@@ -463,26 +553,36 @@ describe("ContractDetail", () => {
       expect(component.draftActionBlock()).toBe("");
     });
 
-    it("refreshes contract and shows Vietnamese message on version conflict without retrying", () => {
+    it("locks DRAFT actions during reload after 409 and requires reload if refresh fails", () => {
+      enableDraftManagement();
+      setTopupPanel({});
       component.contract.set({ ...mockContract, version: 0 });
       component.depositSummary.set(emptyDeposit);
       component.appliedReceipts.set([]);
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      const reload$ = new Subject<RentalContract>();
       rentalService.cancelDraft.mockReturnValue(
         throwError(() => ({ status: 409, error: { message: "CONTRACT_VERSION_CONFLICT" } })),
       );
-      rentalService.getContractById.mockReturnValue(of({ ...mockContract, version: 1 }));
+      rentalService.getContractById.mockReturnValue(reload$.asObservable());
 
       component.cancelDraft();
 
-      expect(rentalService.cancelDraft).toHaveBeenCalledOnce();
-      expect(rentalService.getContractById).toHaveBeenCalledWith("contract-1");
-      expect(component.draftError()).toContain("thay đổi bởi thao tác khác");
-      expect(component.contract()?.version).toBe(1);
+      expect(component.draftReconciling()).toBe(true);
+      expect(component.draftBusy()).toBe(true);
+      expect(component.draftActionBlock()).toContain("Đang tải lại");
+
+      reload$.error({ status: 500 });
+      expect(component.draftReconciling()).toBe(false);
+      expect(component.draftReloadRequired()).toBe(true);
+      expect(component.draftActionBlock()).toContain("tải lại");
+      expect(component.draftError()).toContain("Không thể tải lại");
       confirm.mockRestore();
     });
 
     it("does not re-POST on timeout and refreshes contract state", () => {
+      enableDraftManagement();
+      setTopupPanel({});
       component.contract.set({ ...mockContract, version: 0 });
       component.depositSummary.set(emptyDeposit);
       component.appliedReceipts.set([]);
@@ -496,6 +596,38 @@ describe("ContractDetail", () => {
       expect(rentalService.getContractById).toHaveBeenCalledWith("contract-1");
       expect(component.draftError()).toContain("Chưa xác định được kết quả");
       expect(component.contract()?.status).toBe("CANCELLED");
+      expect(component.draftReconciling()).toBe(false);
+      expect(component.draftReloadRequired()).toBe(false);
+      confirm.mockRestore();
+    });
+
+    it("ignores stale edit response after switching to another contract", () => {
+      enableDraftManagement();
+      setTopupPanel({});
+      component.contract.set({ ...mockContract, version: 0 });
+      component.depositSummary.set(emptyDeposit);
+      component.appliedReceipts.set([]);
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      const edit$ = new Subject<RentalContract>();
+      rentalService.updateDraft.mockReturnValue(edit$.asObservable());
+
+      component.openDraftEdit();
+      component.editStartDate.set("01/11/2026");
+      component.editEndDate.set("01/05/2027");
+      component.editRentAmount.set("4000000");
+      component.editDepositRequired.set("4000000");
+      component.saveDraftEdit();
+
+      // Switch to contract-2 before slow response from contract-1 arrives
+      const otherContract: RentalContract = { ...mockContract, id: "contract-2", rentAmount: 9999999, version: 5 };
+      rentalService.getContractById.mockReturnValue(of(otherContract));
+      component.loadContract("contract-2");
+
+      edit$.next({ ...mockContract, id: "contract-1", rentAmount: 4000000, version: 1 });
+      edit$.complete();
+
+      expect(component.contract()?.id).toBe("contract-2");
+      expect(component.contract()?.rentAmount).toBe(9999999);
       confirm.mockRestore();
     });
   });
