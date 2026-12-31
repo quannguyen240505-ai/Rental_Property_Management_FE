@@ -69,6 +69,7 @@ const pendingHold: RoomHold = {
 
 describe('ViewingManagementComponent', () => {
   const role = signal<string | null>('STAFF');
+  const session = signal(1);
   const query = new BehaviorSubject(convertToParamMap({}));
   const api = { list: vi.fn(), claim: vi.fn(), finish: vi.fn(), cancel: vi.fn() };
   const roomApi = { getById: vi.fn() };
@@ -78,6 +79,7 @@ describe('ViewingManagementComponent', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     role.set('STAFF');
+    session.set(1);
     query.next(convertToParamMap({}));
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-04T09:00:00+07:00'));
     api.list.mockReturnValue(of([pending, own, other, closed]));
@@ -92,7 +94,7 @@ describe('ViewingManagementComponent', () => {
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { queryParamMap: query } },
-        { provide: AuthService, useValue: { role } },
+        { provide: AuthService, useValue: { role, activeSessionId: session } },
         { provide: ViewingManagementService, useValue: api },
         { provide: ProfileService, useValue: { getProfile } },
         { provide: PropertyService, useValue: { list: () => of([{ id: 'p1', name: 'Khu trọ An Bình' }]) } },
@@ -103,6 +105,24 @@ describe('ViewingManagementComponent', () => {
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it('uses only the scoped names and drops a pending response when switching STAFF session', () => {
+    api.list.mockReturnValueOnce(of([{ ...pending, customerName: 'Đỗ Minh Anh' }]));
+    const f = create();
+    expect(f.nativeElement.textContent).toContain('Đỗ Minh Anh');
+    expect(getUsers).not.toHaveBeenCalled();
+
+    const stale = new Subject<Viewing[]>();
+    api.list.mockReturnValueOnce(stale).mockReturnValueOnce(of([]));
+    f.componentInstance.load();
+    session.set(2);
+    f.detectChanges();
+    stale.next([{ ...pending, customerName: 'Tên từ phiên cũ' }]);
+    stale.complete();
+    f.detectChanges();
+    expect(f.nativeElement.textContent).not.toContain('Đỗ Minh Anh');
+    expect(f.nativeElement.textContent).not.toContain('Tên từ phiên cũ');
+  });
 
   function create() {
     const f = TestBed.createComponent(ViewingManagementComponent);
@@ -400,10 +420,10 @@ describe('ViewingManagementComponent', () => {
     );
   });
 
-  it('shows the approved-hold receipt link only to the owner', () => {
+  it('offers staff receipt history and the owner contract action on approved holds', () => {
     holdApi.byProperty.mockReturnValue(of([{ ...pendingHold, status: 'APPROVED', roomStatus: 'RESERVED', approvedAt: '2026-12-04T10:00:00' }]));
     const f = viewCompleted();
-    expect(f.nativeElement.querySelector('article a')).toBeNull();
+    expect(f.nativeElement.querySelector('article a').textContent).toContain('Tra cứu phiếu thu');
     role.set('OWNER');
     f.componentInstance.currentTime.set(Date.parse('2026-12-05T09:01:00+07:00'));
     f.detectChanges();
@@ -423,19 +443,19 @@ describe('ViewingManagementComponent', () => {
         HOLD_STATUS_LABELS[status],
       );
       expect(holdAction(f.nativeElement)).toBeUndefined();
-      expect(!!f.nativeElement.querySelector('article a')).toBe(status === 'PENDING_VERIFICATION' || status === 'APPROVED');
+      expect(f.nativeElement.querySelector('article a').getAttribute('href')).toContain(pendingHold.id);
       expect(holdApi.byProperty).toHaveBeenCalledExactlyOnceWith('p1');
     },
   );
 
-  it('keeps the persisted status but removes the deposit action when the deadline passes', () => {
+  it('keeps history available after the collection deadline', () => {
     holdApi.byProperty.mockReturnValue(of([pendingHold]));
     const f = viewCompleted();
     f.componentInstance.currentTime.set(Date.parse('2026-12-05T09:00:00+07:00'));
     f.detectChanges();
     expect(f.nativeElement.querySelector('.hold-summary').textContent).toContain('Chờ xác minh');
     expect(f.nativeElement.textContent).toContain('Đã qua hạn giữ');
-    expect(f.nativeElement.querySelector('article a')).toBeNull();
+    expect(f.nativeElement.querySelector('article a').textContent).toContain('Tra cứu phiếu thu');
   });
 
   it('reconciles a conflict and prevents retry when a hold was created elsewhere', () => {

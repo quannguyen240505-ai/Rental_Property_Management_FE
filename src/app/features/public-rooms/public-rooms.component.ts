@@ -5,6 +5,7 @@ import { GalleryPhoto, DisplayPhoto, displayPhoto } from '../gallery/gallery-pho
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
+import { formatVnd } from '../../shared/vnd-money.directive';
 import { DEMO_ROOM_PHOTOS, type DemoRoomPhoto } from './room-demo-photos';
 
 interface PublicRoom {
@@ -76,7 +77,7 @@ interface PublicRoom {
             @for (room of filtered(); track room.id) {
               <article class="room">
                 <div class="cover">
-                  <span class="available">Đang cho thuê</span>
+                  <span class="available">Sẵn sàng cho thuê</span>
                   @if (roomPhotos(room)[0]; as photo) {
                     <img class="room-cover-photo" [src]="photo.src" [alt]="photo.label + ' – ' + room.code" loading="lazy" decoding="async" (error)="markPhotoFailed(photo.src)">
 
@@ -271,6 +272,6 @@ export class PublicRoomsComponent {
     if (!dialog.open) dialog.showModal();
   }
   closeDetails(): void { this.expanded.set(null); this.photoIndex.set(0);this.galleryRequest?.unsubscribe();this.galleryDetail.set(null);this.galleryLoading.set(false);this.galleryError.set(false); }
-  money(value: number): string { return new Intl.NumberFormat('vi-VN', {style:'currency',currency:'VND'}).format(value); }
+  money(value: number): string { return formatVnd(value) + ' đ'; }
   private normalize(value: string): string { return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim(); }
 }

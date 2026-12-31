@@ -23,7 +23,7 @@
     </button>
   </header>
 
-  <section class="metrics" aria-label="Thống kê lịch xem">
+  <section class="metrics" aria-label="Thống kê toàn bộ lịch xem trong phạm vi được giao">
     @for (metric of metrics; track metric) {
       <div class="metric" [attr.data-status]="metric">
         <span class="metric-icon">
@@ -65,9 +65,7 @@
             type="search"
             [value]="search()"
             (input)="search.set($any($event.target).value)"
-            [placeholder]="
-              role() === 'OWNER' ? 'Phòng, khu trọ, tên khách hoặc mã lịch' : 'Phòng, khu trọ hoặc mã lịch'
-            "
+            placeholder="Phòng, khu trọ, tên khách hoặc mã lịch"
           />
         </div>
       </div>
@@ -94,7 +92,17 @@
           }
         </select>
       </div>
-      @if (search() || propertyFilter() || filter() !== 'ALL') {
+      @if (role() === 'STAFF') {
+        <div class="filter-field">
+          <label for="viewing-queue">Công việc</label>
+          <select id="viewing-queue" [value]="queue()" (change)="queue.set($any($event.target).value)">
+            @for (option of queues; track option[0]) {
+              <option [value]="option[0]" [selected]="queue() === option[0]">{{ option[1] }}</option>
+            }
+          </select>
+        </div>
+      }
+      @if (search() || propertyFilter() || filter() !== 'ALL' || queue() !== 'ALL') {
         <button class="button clear-filters" type="button" (click)="resetFilters()">Xóa bộ lọc</button>
       }
     </div>
@@ -123,7 +131,7 @@
       <div>
         <h2 id="viewing-list-heading">Danh sách lịch xem</h2>
         @if (loaded()) {
-          <span class="list-count" aria-live="polite">{{ filtered().length }} lịch</span>
+          <span class="list-count" aria-live="polite">{{ filtered().length }} / {{ items().length }} lịch trong phạm vi quản lý</span>
         }
       </div>
       <span class="zone"
@@ -166,6 +174,9 @@
               <div>
                 <time [attr.datetime]="item.startAt">{{ date(item.startAt) }}</time>
                 <span>{{ timeRange(item.startAt, item.endAt) }}</span>
+                @if (role() === 'STAFF' && scheduleLabel(item); as schedule) {
+                  <span>{{ schedule }}</span>
+                }
               </div>
             </div>
             <dl class="people">
@@ -205,19 +216,24 @@
                     Đã tạo lượt giữ phòng.
                   </p>
                 }
-                <p>
-                  Hạn duyệt <time [attr.datetime]="hold.expiresAt">{{ dateTime(hold.expiresAt) }}</time>
-                </p>
+                @if (hold.status === 'PENDING_VERIFICATION') {
+                  <p>Hạn duyệt <time [attr.datetime]="hold.expiresAt">{{ dateTime(hold.expiresAt) }}</time></p>
+                } @else {
+                  <details>
+                    <summary>Lịch sử thời hạn</summary>
+                    <p>Hạn duyệt ban đầu <time [attr.datetime]="hold.expiresAt">{{ dateTime(hold.expiresAt) }}</time></p>
+                  </details>
+                }
                 @if (isPastHoldDeadline(hold)) {
                   <p class="overdue">Đã qua hạn giữ. Kiểm tra trạng thái trước khi tiếp tục.</p>
                 }
-                @if (canContinueToDeposit(hold)) {
+                @if (canContinueToDeposit(hold) || role() === 'STAFF') {
                   <a
                     class="button primary"
                     routerLink="/payments/deposit-receipts"
                     [queryParams]="{ holdId: hold.id }"
                   >
-                    {{ hold.status === 'APPROVED' ? 'Xem phiếu thu và hợp đồng' : 'Đến phiếu thu cọc' }} <svg class="icon" aria-hidden="true"><use href="#viewing-arrow" /></svg>
+                    {{ depositAction(hold) }} <svg class="icon" aria-hidden="true"><use href="#viewing-arrow" /></svg>
                   </a>
                 }
               </div>

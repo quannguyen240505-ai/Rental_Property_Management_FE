@@ -52,6 +52,7 @@ import {
   ReceiptIntentStore,
 } from "./receipt-intent.store";
 import { PropertyService } from "../properties/property.service";
+import { RoomHoldService } from "../viewing/room-hold.service";
 import { RoomService } from "../rooms/room.service";
 import { RentalService } from "../rental/rental.service";
 import {
@@ -67,6 +68,7 @@ import {
   paymentDate,
   paymentTimestamp,
   receiptProgress,
+  cashHandoverLabel,
   receiptStatusLabel,
 } from "./deposit-receipts.presentation";
 
@@ -125,6 +127,7 @@ export class DepositReceiptsComponent {
   readonly receiptLabel = receiptStatusLabel;
   readonly eventLabel = auditLabel;
   readonly date = paymentDate;
+  readonly handoverLabel = cashHandoverLabel;
   readonly linkedCollectionBlock = computed(() => {
     const hold = this.activeHold();
     const result = hold && this.collectionEligibility.get(hold.id);
@@ -143,6 +146,18 @@ export class DepositReceiptsComponent {
       !!receipt && this.customerConfirmation() === receipt.id,
       hold?.status === "PENDING_VERIFICATION" && paymentTimestamp(hold.expiresAt, "+07:00") <= this.now(),
     );
+  });
+  readonly cashNextAction = computed(() => {
+    const receipt = this.receipt();
+    const hold = this.activeHold();
+    if (!receipt || hold?.status !== "PENDING_VERIFICATION" ||
+        this.progress()[2].state !== "done" || paymentTimestamp(hold.expiresAt, "+07:00") <= this.now()) return "";
+    switch (receipt.cashHandoverStatus) {
+      case "NOT_HANDED_OVER": return "Nhân viên lập yêu cầu bàn giao tiền mặt cho chủ trọ.";
+      case "PENDING": return "Chủ trọ đối chiếu số tiền thực nhận.";
+      case "REJECTED": return "Nhân viên và chủ trọ cần đối chiếu lại khoản bàn giao bị từ chối.";
+      default: return "";
+    }
   });
   readonly currentProgressIndex = computed(() => this.progress().findIndex((step) => step.state === "current"));
   readonly displayedReceiptStatus = computed(() => {
@@ -203,9 +218,10 @@ export class DepositReceiptsComponent {
         }
       });
   }
-  customerName(id: string): string {
+  customerName(hold: Hold): string {
     return (
-      (this.auth.role() === "OWNER" && this.customers()[id]) ||
+      (this.auth.role() === "OWNER" && this.customers()[hold.customerId]) ||
+      (this.auth.role() === "STAFF" && hold.customerName?.trim()) ||
       "Khách giữ phòng"
     );
   }
@@ -432,10 +448,19 @@ export class DepositReceiptsComponent {
         .get(RoomService)
         .getById(hold.roomId)
         .pipe(catchError(() => of(null))),
+      scopedHold: this.auth.role() === "STAFF"
+        ? this.injector.get(RoomHoldService).get(hold.id).pipe(timeout(5000), catchError(() => of(null)))
+        : of(null),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ property, room }) => {
+      .subscribe(({ property, room, scopedHold }) => {
         if (!this.selectionCurrent(version, session)) return;
+        if (scopedHold?.id === hold.id && scopedHold.customerId === hold.customerId &&
+            scopedHold.propertyId === hold.propertyId && scopedHold.roomId === hold.roomId) {
+          this.historicalHolds.update((rows) => rows.map((row) =>
+            row.id === hold.id ? { ...row, customerName: scopedHold.customerName } : row,
+          ));
+        }
         if (property?.id === hold.propertyId)
           this.propertyName.set(property.name);
         if (room?.id === hold.roomId && room.propertyId === hold.propertyId) {
@@ -531,7 +556,7 @@ export class DepositReceiptsComponent {
     const version = this.selectionVersion;
     if (
       this.auth.role() !== "OWNER" ||
-      receipt?.paymentMethod !== "CASH" || !this.validId(receipt.id) ||
+      receipt?.paymentMethod !== "CASH" || receipt.customerConfirmedAt !== undefined || !this.validId(receipt.id) ||
       !hold || !this.matchesHold(receipt, hold) || this.customerConfirmation() === receipt.id ||
       this.progressAudit() !== null || (this.progressRequest && !this.progressRequest.closed) ||
       !["OWNER_VERIFIED", "RECONCILED", "TRANSFERRED"].includes(receipt.status)
@@ -576,7 +601,7 @@ export class DepositReceiptsComponent {
       .pipe(
         switchMap((rows) => {
           if (!this.selectionCurrent(version, session)) return EMPTY;
-          const history = rows.filter((h) => h.roomId === s.roomId);
+          const history = rows.filter((h) => h.roomId === s.roomId && h.propertyId === s.propertyId);
           this.historicalHolds.set(history);
           const pending = history.filter(
             (h) => h.status === "PENDING_VERIFICATION",
@@ -1179,7 +1204,9 @@ export class DepositReceiptsComponent {
         this.receiptId = data.id;
         this.eligibility.set(null);
         this.message.set(
-          "Đã ghi nhận phiếu thu. Hãy đối chiếu phiếu gốc trước khoản thu tiếp theo.",
+          data.paymentMethod === "CASH"
+            ? "Đã lập phiếu thu. Hướng dẫn khách mở Biên nhận của tôi để xác nhận đã giao tiền mặt."
+            : "Đã lập phiếu thu. Chủ trọ cần xác minh khoản chuyển khoản.",
         );
       },
       (error) => {

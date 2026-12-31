@@ -234,7 +234,7 @@ export class ContractDepositTopupComponent implements OnChanges {
           }
           this.depositApplied.emit(summary);
           this.message.set(
-            "Đã áp dụng phiếu cọc bổ sung. Đang tải sổ tiền cọc từ Rental.",
+            "Đã áp dụng phiếu cọc bổ sung.",
           );
         },
         error: (e) => {

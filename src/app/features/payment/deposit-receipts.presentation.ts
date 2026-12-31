@@ -83,7 +83,7 @@ export function receiptProgress(
   deadlinePassed = false,
 ): ProgressStep[] {
   const confirmed =
-    knownCustomerConfirmation ||
+    knownCustomerConfirmation || !!receipt?.customerConfirmedAt ||
     receipt?.status === "CUSTOMER_CONFIRMED" ||
     !!receipt && !!audit?.some((entry) =>
       entry.reason === "CUSTOMER_CONFIRMATION" && entry.changedBy === receipt.customerId,
@@ -98,7 +98,8 @@ export function receiptProgress(
       : holdStatusLabel(holdStatus ?? "");
   const cancelled = receipt?.status === "CANCELLED";
   const transfer = receipt?.paymentMethod === "BANK_TRANSFER";
-  const awaitingConfirmation = receipt?.status === "REPORTED" && !transfer && !closed;
+  const awaitingConfirmation = !!receipt && !transfer && !cancelled && !closed &&
+    (receipt.customerConfirmedAt === null || receipt.status === "REPORTED");
   return [
     {
       label: "Tạo giữ phòng",
@@ -129,11 +130,13 @@ export function receiptProgress(
       detail: confirmed
         ? "Đã xác nhận biên nhận"
         : transfer
-          ? "Miễn xác nhận tiền mặt"
+          ? "Không yêu cầu xác nhận tiền mặt"
           : awaitingConfirmation
             ? "Chờ khách xác nhận"
             : receipt
-              ? "Chưa có dữ liệu xác nhận"
+              ? receipt.customerConfirmedAt === null || audit !== null
+                ? "Khách chưa xác nhận"
+                : "Chưa tải được dữ liệu xác nhận"
               : "Sau khi lập phiếu tiền mặt",
       state: confirmed
         ? "done"
@@ -154,4 +157,14 @@ export function receiptProgress(
       state: approved ? "done" : closed ? "unavailable" : verified ? "current" : "waiting",
     },
   ];
+}
+
+export function cashHandoverLabel(status: string): string {
+  switch (status) {
+    case "NOT_HANDED_OVER": return "Chưa bàn giao tiền mặt";
+    case "PENDING": return "Chờ chủ trọ đối soát";
+    case "RECEIVED": return "Đã đối soát";
+    case "REJECTED": return "Bàn giao bị từ chối";
+    default: return "Chưa rõ trạng thái bàn giao";
+  }
 }

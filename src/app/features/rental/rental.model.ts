@@ -17,6 +17,7 @@ export interface RentalContract {
   applicableFeesStatus?: string;
   applicableFeesVersion?: number;
   applicableFeesFingerprint?: string | null;
+  applicableFeesPricingSnapshot?: ApplicableFeesPricingSnapshot | null;
 }
 
 export interface ApplicableFeePolicyItem {
@@ -36,6 +37,14 @@ export interface ApplicableFeePolicy {
   changeReason: string | null;
 }
 
+export interface ApplicableFeesPricingSnapshot {
+  propertyId: string;
+  currency: string;
+  policy: Omit<ApplicableFeePolicy, "items"> & {
+    items: (Omit<ApplicableFeePolicyItem, "unitPrice"> & { unitPrice: string })[];
+  };
+}
+
 export interface ApplicableFeesPreview {
   contractId: string;
   propertyId: string;
@@ -45,6 +54,7 @@ export interface ApplicableFeesPreview {
   applicableFeesVersion: number;
   applicableFeesFingerprint: string;
   policy: ApplicableFeePolicy;
+  applicableFeesPricingSnapshot?: ApplicableFeesPricingSnapshot | null;
 }
 
 export interface ConfirmApplicableFeesRequest {
@@ -78,6 +88,7 @@ export interface BillingPeriodRecord {
   rentAmount: number;
   termsVersion: number;
   occupancyCertified: boolean;
+  certificationDateBlock?: string | null;
 }
 
 export interface CertifyOccupancyRequest {

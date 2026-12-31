@@ -92,6 +92,9 @@ export class ContractCreate {
   readonly loadingSelection = signal(false);
   readonly selectionError = signal("");
   selectedUser = "";
+  readonly profileFormOpen = signal(false);
+  readonly profileHint = signal("");
+  readonly profileSuccess = signal("");
   private customerSelectionVersion = 0;
   holdId: string | null = null;
   requiredCustomer: string | null = null;
@@ -138,6 +141,7 @@ export class ContractCreate {
         if (session !== this.session()) return;
         this.users.set(rows.filter((u) =>
           (u.role === "CUSTOMER" || u.role === "TENANT") && u.status === "ACTIVE"));
+        this.selectRequiredTenant();
       },
       error: () => {
         if (session === this.session())
@@ -265,6 +269,8 @@ export class ContractCreate {
         this.selectRequiredTenant();
         if (!customer) this.selectTenant(tenant.id);
         this.selectedUser = "";
+        this.profileFormOpen.set(false);
+        this.profileSuccess.set("Đã tạo và chọn hồ sơ người thuê.");
       },
       error: (error: HttpErrorResponse) => {
         if (this.isUncertainWrite(error)) {
@@ -290,6 +296,9 @@ export class ContractCreate {
     this.roomId.set("");
     this.holdId = null;
     this.requiredCustomer = null;
+    this.profileHint.set("");
+    this.profileSuccess.set("");
+    this.profileFormOpen.set(false);
     this.tenantProfileId.set("");
     this.tenantProfileConflict.set(false);
     this.creatingTenant.set(false);
@@ -399,11 +408,17 @@ export class ContractCreate {
     const matches = this.matchingProfiles(this.requiredCustomer);
     this.tenantProfileConflict.set(matches.length > 1);
     this.selectTenant(matches.length === 1 ? matches[0].id : "");
-    this.selectionError.set(matches.length > 1
-      ? "Khách giữ phòng có nhiều hồ sơ người thuê. Cần xử lý dữ liệu trùng trước khi tạo hợp đồng."
-      : matches.length === 0
-        ? "Khách giữ phòng chưa có hồ sơ người thuê. Tạo hồ sơ từ tài khoản bên dưới."
-        : "");
+    if (matches.length > 1) {
+      this.selectionError.set("Khách giữ phòng có nhiều hồ sơ người thuê. Cần xử lý dữ liệu trùng trước khi tạo hợp đồng.");
+    }
+    this.profileHint.set(matches.length === 0 ? "Tạo hồ sơ người thuê từ tài khoản đã đặt giữ phòng." : "");
+    if (matches.length === 0) {
+      this.profileFormOpen.set(true);
+      const customer = this.users().find((user) => user.id === this.requiredCustomer);
+      if (customer && this.selectedUser !== customer.id) this.selectUser(customer.id);
+    } else {
+      this.profileFormOpen.set(false);
+    }
   }
 
   selectRoom(s: RoomSelection) {

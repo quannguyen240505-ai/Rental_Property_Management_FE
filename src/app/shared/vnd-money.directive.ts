@@ -16,7 +16,7 @@ export function parseVnd(raw: string): number | null {
   const amount = Number(value.replace(/\./g, ""));
   return Number.isSafeInteger(amount) && amount >= 0 ? amount : NaN;
 }
-export const formatVnd = (n: number) =>
+export const formatVnd = (n: number | bigint) =>
   new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(n);
 @Directive({
   selector: "input[vndMoney]",

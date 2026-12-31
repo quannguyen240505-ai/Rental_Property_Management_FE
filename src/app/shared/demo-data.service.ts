@@ -13,6 +13,7 @@ export interface Hold {
   propertyId: string;
   roomId: string;
   customerId: string;
+  customerName?: string;
   status: string;
   expiresAt: string;
 }
