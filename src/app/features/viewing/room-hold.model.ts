@@ -23,6 +23,7 @@ export interface RoomHold {
   roomId: string;
   propertyId: string;
   customerId: string;
+  customerName?: string;
   createdBy: string;
   receiptReference: string | null;
   expiresAt: string;

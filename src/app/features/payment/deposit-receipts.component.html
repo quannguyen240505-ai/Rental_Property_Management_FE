@@ -79,7 +79,7 @@
           </div>
           <div>
             <dt>Khách hàng</dt>
-            <dd>{{ customerName(hold.customerId) }}</dd>
+            <dd>{{ customerName(hold) }}</dd>
           </div>
           <div>
             <dt>Hạn duyệt (giờ Việt Nam)</dt>
@@ -135,7 +135,7 @@
       </ol>
       @if (currentProgressIndex() >= 0) {
         <p class="progress-next" role="status"><strong>Bước tiếp theo</strong>
-          {{ progress()[currentProgressIndex()].detail }}
+          {{ cashNextAction() || progress()[currentProgressIndex()].detail }}
         </p>
       } @else if (contractLink()?.existingId) {
         <p class="progress-next" role="status"><strong>Bước tiếp theo</strong> Mở hợp đồng đã tạo ở bên dưới.</p>
@@ -178,7 +178,7 @@
                     <option value="">Chọn lượt giữ phòng</option>
                     @for (hold of holds(); track hold.id) {
                       <option [value]="hold.id">
-                        {{ customerName(hold.customerId) }} · {{ holdLabel(hold.status) }} ·
+                        {{ customerName(hold) }} · {{ holdLabel(hold.status) }} ·
                         {{ date(hold.expiresAt, "+07:00") }}
                       </option>
                     }
@@ -288,7 +288,7 @@
               <option value="">Chọn lượt giữ phòng</option>
               @for (hold of historicalHolds(); track hold.id) {
                 <option [value]="hold.id">
-                  {{ customerName(hold.customerId) }} · {{ holdLabel(hold.status) }} ·
+                  {{ customerName(hold) }} · {{ holdLabel(hold.status) }} ·
                   {{ date(hold.expiresAt, "+07:00") }}
                 </option>
               }
@@ -323,6 +323,10 @@
                 <p class="amount">{{ money(item.amount) }} <span>VNĐ</span></p>
               </div>
               <span class="badge" [attr.data-status]="displayedReceiptStatus()">{{ receiptLabel(displayedReceiptStatus()) }}</span>
+              @if (item.cashHandoverStatus; as handoverStatus) {
+                <p>{{ handoverLabel(handoverStatus) }}</p>
+                <a routerLink="/payments/cash-handovers" [queryParams]="{ receiptId: item.id }">Tra cứu bàn giao</a>
+              }
             </div>
             <dl class="receipt-grid">
               <div>

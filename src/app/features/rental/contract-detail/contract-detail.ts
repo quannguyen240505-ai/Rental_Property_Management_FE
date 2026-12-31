@@ -1,9 +1,12 @@
 import { RentalDatePipe, formatRentalDate, parseVietnameseDate } from "../rental-date";
+import { TENANT_ROLE_PROMOTION_ENABLED } from "../../../core/config/tenant-role.config";
 import { DRAFT_MANAGEMENT_ENABLED } from "../draft-management.config";
 import { ContractDepositTopupComponent } from "../../payment/contract-deposit-topup.component";
-import { finalize, forkJoin, map, of } from "rxjs";
+import { distinctUntilChanged, finalize, forkJoin, map, of } from "rxjs";
 import { DemoDataService } from "../../../shared/demo-data.service";
 import { formatVnd } from "../../../shared/vnd-money.directive";
+import { PricingService } from "../../pricing/pricing.service";
+import { PricingPolicy } from "../../pricing/pricing.model";
 import { RoomService } from "../../rooms/room.service";
 import { PaymentService, DepositReceipt } from "../../payment/payment.service";
 import { CommonModule } from "@angular/common";
@@ -15,6 +18,7 @@ import {
   computed,
   DestroyRef,
   OnInit,
+  Injector,
   inject,
   signal,
   viewChild,
@@ -35,6 +39,14 @@ import {
   UpdateDraftContractRequest,
 } from "../rental.model";
 import { RentalService } from "../rental.service";
+
+const FEES: Record<string, string> = {
+  ELECTRICITY: "Điện", WATER: "Nước", INTERNET_WASTE: "Internet và rác",
+  PARKING: "Phí gửi xe", CLEANING: "Phí vệ sinh",
+};
+const FEE_UNITS: Record<string, string> = {
+  KWH: "kWh", M3: "m³", PERSON_MONTH: "Người/tháng", ROOM_MONTH: "Phòng/tháng",
+};
 
 @Component({
   selector: "app-contract-detail",
@@ -97,10 +109,24 @@ export class ContractDetail implements OnInit {
   readonly tenantUserId = signal("");
 
   // Applicable Fees Preview & Confirm
+  readonly tenantPromotionEnabled = inject(TENANT_ROLE_PROMOTION_ENABLED);
+  readonly feeName = (code: string) => (FEES[code] ?? code);
+  readonly feeUnit = (code: string) => (FEE_UNITS[code] ?? code);
+  readonly confirmedFeeMoney = (amount: string) => /^\d{1,19}$/.test(amount) ? formatVnd(BigInt(amount)) : "—";
+  private readonly injector = inject(Injector);
+  private readonly propertyId = signal("");
+  readonly feePolicy = signal<PricingPolicy | null>(null);
+  readonly feePolicyLoading = signal(false);
+  readonly canLoadFeePolicy = computed(() => !!this.propertyId() && !this.feePolicyLoading());
   readonly commonFeeCodes = ["ELECTRICITY", "WATER", "INTERNET_WASTE", "PARKING", "CLEANING"] as const;
+  readonly feeChoices = computed<readonly string[]>(() => this.feePolicy()?.items.map((fee) => fee.chargeCode) ?? this.commonFeeCodes);
   readonly selectedFeeCodes = signal<string[]>(["ELECTRICITY", "WATER"]);
   readonly customFeeCodesInput = signal("");
   readonly feesPreview = signal<ApplicableFeesPreview | null>(null);
+  readonly confirmedFeeDetails = computed(() => {
+    const contract = this.contract();
+    return contract?.applicableFeesStatus === "CONFIRMED" ? contract.applicableFeesPricingSnapshot ?? null : null;
+  });
   readonly feesPreviewing = signal(false);
   readonly feesConfirming = signal(false);
   readonly feesBusy = computed(() => this.feesPreviewing() || this.feesConfirming());
@@ -109,6 +135,9 @@ export class ContractDetail implements OnInit {
 
   // Occupancy & Billing Context Certification
   readonly occupancyIntervals = signal<OccupancyIntervalRecord[]>([]);
+  readonly primaryOccupancyOpen = computed(() =>
+    this.occupancyIntervals().some((row) => row.primary && !row.occupiedToExclusive),
+  );
   readonly occupancyLoading = signal(false);
   readonly occupancyError = signal("");
   readonly occupancySuccess = signal("");
@@ -140,6 +169,8 @@ export class ContractDetail implements OnInit {
   loadReceipts() {
     const c = this.contract();
     if (!c || this.receiptLoading() || this.applying()) return;
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === c.id;
     this.availableReceipts.set([]);
     this.verifiedHoldAmount.set(null);
     this.selectedReceipt = "";
@@ -160,11 +191,12 @@ export class ContractDetail implements OnInit {
             receipt.customerId === tenant.userId),
         })),
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.receiptLoading.set(false)),
+        finalize(() => { if (isCurrent()) this.receiptLoading.set(false); }),
       )
       .subscribe({
         next: ({ room, tenant, receipts }) => {
-          if (this.contract()?.id !== c.id) return;
+          if (!isCurrent()) return;
+          this.propertyId.set(room.propertyId);
           this.roomName.set(room.code + " — " + room.title);
           this.tenantName.set(tenant.fullName);
           this.tenantUserId.set(tenant.userId || "");
@@ -172,7 +204,7 @@ export class ContractDetail implements OnInit {
           this.verifiedHoldAmount.set(receipts.reduce((sum, receipt) => sum + receipt.amount, 0));
         },
         error: () => {
-          if (this.contract()?.id !== c.id) return;
+          if (!isCurrent()) return;
           this.receiptError.set(
             "Không tải được phiếu thu đã xác minh. Kiểm tra Payment, Property và hồ sơ người thuê.",
           );
@@ -218,7 +250,7 @@ export class ContractDetail implements OnInit {
             return;
           }
           this.selectedReceipt = "";
-          this.receiptSuccess.set("Đã áp dụng phiếu thu. Đang tải sổ tiền cọc từ Rental.");
+          this.receiptSuccess.set("Đã áp dụng phiếu thu.");
           this.loadDepositSummary(c.id);
         },
         error: (e: HttpErrorResponse) => {
@@ -332,6 +364,7 @@ export class ContractDetail implements OnInit {
     return "";
   });
   readonly checkoutDate = signal("");
+  readonly checkoutDateIso = computed(() => parseVietnameseDate(this.checkoutDate()));
   readonly usedRoomOnCheckoutDate = signal<boolean | null>(null);
   readonly checkoutNotes = signal("");
 
@@ -344,23 +377,30 @@ export class ContractDetail implements OnInit {
   readonly settlement = signal<CheckoutSettlement | null>(null);
 
   ngOnInit(): void {
-    const id = this.route.snapshot.paramMap.get("id");
-
-    if (!id) {
-      this.errorMessage.set("Không tìm thấy mã hợp đồng.");
-      return;
-    }
-
-    this.loadContract(id);
+    (this.route.paramMap ?? of(this.route.snapshot.paramMap))
+      .pipe(map((params) => params.get("id")), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .subscribe((id) => {
+        if (id) this.loadContract(id);
+        else this.errorMessage.set("Không tìm thấy mã hợp đồng.");
+      });
   }
 
   loadContract(id: string): void {
-    ++this.contractLoadEpoch;
+    const epoch = ++this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch;
     ++this.depositRequest;
     this.depositLoading.set(false);
     this.loading.set(true);
     this.errorMessage.set("");
     this.contract.set(null);
+    this.roomName.set("");
+    this.tenantName.set("");
+    this.tenantUserId.set("");
+    this.settlement.set(null);
+    this.settlementLoading.set(false);
+    this.settlementError.set("");
+    this.receiptLoading.set(false);
+    this.availableReceipts.set([]);
     this.verifiedHoldAmount.set(null);
     this.depositSummary.set(null);
     this.appliedReceipts.set([]);
@@ -372,6 +412,8 @@ export class ContractDetail implements OnInit {
     this.draftError.set("");
     this.draftSuccess.set("");
     this.feesPreview.set(null);
+    this.propertyId.set("");
+    this.feePolicy.set(null);
     this.feesError.set("");
     this.feesSuccess.set("");
     this.occupancyIntervals.set([]);
@@ -387,10 +429,15 @@ export class ContractDetail implements OnInit {
       .getContractById(id)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.loading.set(false)),
+        finalize(() => { if (isCurrent()) this.loading.set(false); }),
       )
       .subscribe({
         next: (data) => {
+          if (!isCurrent()) return;
+          if (data.id !== id) {
+            this.errorMessage.set("Phản hồi không khớp hợp đồng đang xem. Vui lòng tải lại.");
+            return;
+          }
           this.contract.set(data);
           this.loadReceipts();
           this.loadDepositSummary(data.id);
@@ -402,6 +449,7 @@ export class ContractDetail implements OnInit {
           }
         },
         error: (error: HttpErrorResponse) => {
+          if (!isCurrent()) return;
           if (error.status === 404) {
             this.errorMessage.set("Không tìm thấy hợp đồng.");
           } else if (error.status === 401) {
@@ -541,6 +589,7 @@ export class ContractDetail implements OnInit {
           this.contract.set(updated);
           this.editingDraft.set(false);
           this.feesPreview.set(null);
+          this.feePolicy.set(null);
           this.feesSuccess.set("");
           this.draftSuccess.set("Đã cập nhật điều khoản hợp đồng nháp.");
           this.loadDepositSummary(updated.id);
@@ -669,7 +718,10 @@ export class ContractDetail implements OnInit {
           this.draftReloadRequired.set(false);
           this.contract.set(fresh);
           if (fresh.status !== "DRAFT") this.editingDraft.set(false);
-          if (prevStart && fresh.startDate !== prevStart) this.feesPreview.set(null);
+          if (prevStart && fresh.startDate !== prevStart) {
+            this.feesPreview.set(null);
+            this.feePolicy.set(null);
+          }
           this.loadDepositSummary(fresh.id);
         },
         error: () => {
@@ -727,6 +779,8 @@ export class ContractDetail implements OnInit {
       return;
     }
 
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === current.id;
     this.activating.set(true);
     this.activateError.set("");
 
@@ -738,6 +792,12 @@ export class ContractDetail implements OnInit {
       )
       .subscribe({
         next: (updatedContract) => {
+          if (!isCurrent()) return;
+          if (updatedContract.id !== current.id) {
+            this.activateError.set("Phản hồi chưa xác nhận được kết quả kích hoạt. Đang tải lại hợp đồng.");
+            this.loadContract(current.id);
+            return;
+          }
           this.contract.set(updatedContract);
           this.loadDepositSummary(updatedContract.id);
           if (updatedContract.status === "ACTIVE") {
@@ -746,6 +806,7 @@ export class ContractDetail implements OnInit {
           }
         },
         error: (error: HttpErrorResponse) => {
+          if (!isCurrent()) return;
           if (error.status === 400 || error.status === 409) {
             const raw = error.error?.detail || error.error?.message || "";
             this.activateError.set(this.mapActivationError(raw));
@@ -776,7 +837,7 @@ export class ContractDetail implements OnInit {
       return;
     }
 
-    const date = this.checkoutDate();
+    const date = this.checkoutDateIso();
     const usedRoomOnCheckoutDate = this.usedRoomOnCheckoutDate();
     const notes = this.checkoutNotes().trim();
 
@@ -796,7 +857,7 @@ export class ContractDetail implements OnInit {
     }
 
     const confirmed = window.confirm(
-      "Xác nhận thông tin bàn giao phòng?",
+      "Xác nhận trả phòng? Ngày trả và tình trạng sử dụng sẽ xác định ngày tính phí cuối cùng và được lưu cho quyết toán.",
     );
 
     if (!confirmed) return;
@@ -819,10 +880,18 @@ export class ContractDetail implements OnInit {
       )
       .subscribe({
         next: (result) => {
+          if (this.contract()?.id !== current.id) return;
+          if (result?.contractId !== current.id) {
+            this.checkoutError.set("Phản hồi chưa xác nhận được kết quả trả phòng. Đang tải lại thông tin bàn giao.");
+            this.loadSettlement(current.id);
+            return;
+          }
           this.settlement.set(result);
-          this.checkoutSuccess.set("Đã ghi nhận bàn giao phòng.");
+          this.checkoutSuccess.set("Đã ghi nhận bàn giao khi trả phòng.");
+          this.loadBillingPeriods(current.id);
         },
         error: (error: HttpErrorResponse) => {
+          if (this.contract()?.id !== current.id) return;
           if (error.status === 400) {
             this.checkoutError.set("Thông tin trả phòng không hợp lệ.");
           } else if (error.status === 409) {
@@ -834,13 +903,16 @@ export class ContractDetail implements OnInit {
               "Phiên đăng nhập hết hạn hoặc bạn không có quyền thực hiện.",
             );
           } else {
-            this.checkoutError.set("Checkout thất bại. Vui lòng kiểm tra lại.");
+            this.checkoutError.set("Chưa xác nhận được kết quả trả phòng. Đang đối chiếu thông tin bàn giao.");
+            this.loadSettlement(current.id);
           }
         },
       });
   }
 
   loadSettlement(id: string): void {
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === id;
     this.settlementLoading.set(true);
     this.settlementError.set("");
     this.settlement.set(null);
@@ -849,13 +921,19 @@ export class ContractDetail implements OnInit {
       .getSettlement(id)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.settlementLoading.set(false)),
+        finalize(() => { if (isCurrent()) this.settlementLoading.set(false); }),
       )
       .subscribe({
         next: (data) => {
+          if (!isCurrent()) return;
+          if (data.contractId !== id) {
+            this.settlementError.set("Thông tin bàn giao không khớp hợp đồng đang xem.");
+            return;
+          }
           this.settlement.set(data);
         },
         error: (error: HttpErrorResponse) => {
+          if (!isCurrent()) return;
           if (error.status !== 404) {
             this.settlementError.set("Không thể tải thông tin bàn giao.");
           }
@@ -864,6 +942,38 @@ export class ContractDetail implements OnInit {
   }
 
   // ===== Applicable Fees Preview & Confirm =====
+
+  loadFeePolicy(): void {
+    const current = this.contract();
+    const propertyId = this.propertyId();
+    if (!current || !this.canLoadFeePolicy() || this.draftBusy()) return;
+    const requestEpoch = this.contractLoadEpoch;
+    const isCurrent = () => requestEpoch === this.contractLoadEpoch &&
+      this.contract()?.id === current.id && this.contract()?.startDate === current.startDate;
+    this.feePolicyLoading.set(true);
+    this.feesError.set("");
+    this.injector.get(PricingService).list(propertyId, current.startDate, current.endDate)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.feePolicyLoading.set(false)))
+      .subscribe({
+        next: (result) => {
+          if (!isCurrent()) return;
+          const matches = result.propertyId === propertyId ? result.policies.filter((policy) =>
+            policy.effectiveFrom <= current.startDate && (!policy.effectiveTo || policy.effectiveTo > current.startDate),
+          ) : [];
+          this.feePolicy.set(matches.length === 1 ? matches[0] : null);
+          if (matches.length !== 1) {
+            this.feesError.set("Chưa tìm thấy chính sách giá có hiệu lực tại ngày bắt đầu.");
+            return;
+          }
+          this.selectedFeeCodes.update((codes) => codes.filter((code) => this.feeChoices().includes(code)));
+          this.feesPreview.set(null);
+        },
+        error: () => {
+          if (isCurrent())
+            this.feesError.set("Không tải được danh mục phí. Vui lòng thử tải lại.");
+        },
+      });
+  }
 
   toggleFeeCode(code: string): void {
     const current = this.selectedFeeCodes();
@@ -926,12 +1036,15 @@ export class ContractDetail implements OnInit {
   confirmApplicableFees(): void {
     const current = this.contract();
     const preview = this.feesPreview();
-    if (!current || !preview || this.feesBusy() || this.draftBusy() || this.activating()) return;
+    if (!current || !preview || preview.contractId !== current.id || this.feesBusy() ||
+        this.draftBusy() || this.draftReloadRequired() || this.activating()) return;
+    const epoch = this.contractLoadEpoch;
+    const isCurrent = () => epoch === this.contractLoadEpoch && this.contract()?.id === current.id;
 
     const confirmed = window.confirm(
       "Xác nhận áp dụng chính sách phí này cho hợp đồng?\n\n" +
         `Chính sách v${preview.policy.version} (hiệu lực từ ${formatRentalDate(preview.policy.effectiveFrom)})\n` +
-        `Các khoản phí: ${preview.applicableFees.length ? preview.applicableFees.join(", ") : "Không có phí phụ thu"}`,
+        `Các khoản phí: ${preview.applicableFees.length ? preview.applicableFees.map(this.feeName).join(", ") : "Không có phí phụ thu"}`,
     );
     if (!confirmed) return;
 
@@ -955,20 +1068,30 @@ export class ContractDetail implements OnInit {
       )
       .subscribe({
         next: (result) => {
-          if (this.contract()?.id !== current.id) return;
-          this.feesPreview.set(result);
+          if (!isCurrent()) return;
+          if (result?.contractId !== current.id) {
+            this.reconcileFeeConfirmation(current.id);
+            return;
+          }
+          this.feesPreview.set(null);
           this.contract.set({
             ...current,
             applicableFees: result.applicableFees,
             applicableFeesStatus: "CONFIRMED",
             applicableFeesVersion: result.applicableFeesVersion,
             applicableFeesFingerprint: result.applicableFeesFingerprint,
+            applicableFeesPricingSnapshot: result.applicableFeesPricingSnapshot,
           });
           this.feesSuccess.set("Đã xác nhận phí áp dụng cho hợp đồng.");
           this.refreshContractAfterConflict(current.id);
         },
         error: (error: HttpErrorResponse) => {
-          if (this.contract()?.id !== current.id) return;
+          if (!isCurrent()) return;
+          if (error.status === 0 || error.status === 408 || error.status >= 500 ||
+              (error.status >= 200 && error.status < 300)) {
+            this.reconcileFeeConfirmation(current.id);
+            return;
+          }
           this.feesError.set(this.mapApplicableFeesError(error));
           if (error.status === 409) {
             this.feesPreview.set(null);
@@ -976,6 +1099,12 @@ export class ContractDetail implements OnInit {
           }
         },
       });
+  }
+
+  private reconcileFeeConfirmation(contractId: string): void {
+    this.feesPreview.set(null);
+    this.feesError.set("Chưa xác nhận được kết quả. Đang tải lại hợp đồng để đối chiếu phí áp dụng.");
+    this.refreshContractAfterConflict(contractId);
   }
 
   private mapApplicableFeesError(error: HttpErrorResponse): string {
@@ -994,6 +1123,8 @@ export class ContractDetail implements OnInit {
         return "Chưa có chính sách giá hợp lệ cho bất động sản tại ngày bắt đầu hợp đồng.";
       case "APPLICABLE_FEE_NOT_CONFIGURED":
         return "Một hoặc nhiều mã phí chưa được cấu hình trong chính sách giá của bất động sản.";
+      case "CONFIRMED_PRICING_SNAPSHOT_UNAVAILABLE":
+        return "Hợp đồng đã xác nhận mã phí trước khi hệ thống lưu đơn giá lịch sử.";
       case "CONFIRMED_APPLICABLE_FEES_IMMUTABLE":
         return "Phí áp dụng đã được xác nhận trước đó và không thể thay đổi.";
       case "INVALID_APPLICABLE_FEES":
@@ -1054,6 +1185,10 @@ export class ContractDetail implements OnInit {
     if (!current || current.status !== "ACTIVE" || this.occupancySaving()) return;
 
     const isPrimary = this.occupancyRole() === "primary";
+    if (isPrimary && this.primaryOccupancyOpen()) {
+      this.occupancyError.set("Người thuê chính đã có khoảng cư trú đang mở. Hãy kiểm tra khoảng hiện có.");
+      return;
+    }
     const occupantId = isPrimary ? this.tenantUserId().trim() : this.coOccupantId().trim();
     if (!occupantId) {
       this.occupancyError.set(
@@ -1192,9 +1327,24 @@ export class ContractDetail implements OnInit {
       });
   }
 
+  certificationDateMessage(period: BillingPeriodRecord): string {
+    switch (period.certificationDateBlock) {
+      case "PERIOD_NOT_ENDED": return "Kỳ hóa đơn chưa kết thúc.";
+      case "NO_BILLABLE_DAYS": return "Kỳ này không còn ngày tính phí sau khi trả phòng.";
+      case "INVALID_PERIOD_DATES": return "Cần kiểm tra ngày của kỳ hóa đơn hoặc dữ liệu trả phòng.";
+      default: return "";
+    }
+  }
+
   certifyBillingPeriod(periodNumber: number): void {
     const current = this.contract();
-    if (!current || this.certifyingPeriod() !== null) return;
+    if (!current || this.periodsLoading() || this.periodsError() || this.certifyingPeriod() !== null) return;
+    const period = this.billingPeriods().find((row) => row.periodNumber === periodNumber);
+    if (!period || period.occupancyCertified || this.certificationDateMessage(period)) return;
+    if (!this.certificationNote().trim() || this.certificationNote().trim().length > 1000) {
+      this.certifyError.set("Nhập ghi chú xác nhận từ 1 đến 1000 ký tự.");
+      return;
+    }
 
     const confirmed = window.confirm(
       `Xác nhận dữ liệu cư trú cho kỳ hóa đơn #${periodNumber}?\n\n` +

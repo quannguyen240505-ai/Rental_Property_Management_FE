@@ -8,6 +8,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { ActivatedRoute } from "@angular/router";
 import { FormsModule } from "@angular/forms";
 import { finalize } from "rxjs";
 import { UserManagementService } from "./user-management.service";
@@ -71,6 +72,7 @@ const emptyEdit = (): EditableFields => ({
 })
 export class UserManagementComponent implements OnInit {
   private readonly api = inject(UserManagementService);
+  private readonly route = inject(ActivatedRoute, { optional: true });
   readonly tenantPromotionEnabled = inject(TENANT_ROLE_PROMOTION_ENABLED);
 
   readonly users = signal<UserAccount[]>([]);
@@ -114,6 +116,7 @@ export class UserManagementComponent implements OnInit {
       (user) => !this.statusFilter() || user.status === this.statusFilter(),
     ]);
     return searchItems(selected, this.search(), (user) => [
+      ...(this.tenantPromotionEnabled ? [user.id] : []),
       user.username,
       user.fullName,
       user.email,
@@ -137,6 +140,7 @@ export class UserManagementComponent implements OnInit {
   );
 
   ngOnInit(): void {
+    if (this.tenantPromotionEnabled) this.search.set(this.route?.snapshot.queryParamMap.get("accountId") ?? "");
     this.load();
   }
 

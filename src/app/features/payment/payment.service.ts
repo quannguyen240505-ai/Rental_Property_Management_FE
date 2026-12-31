@@ -16,6 +16,8 @@ export interface DepositReceipt {
   status: string;
   createdAt?: string;
   updatedAt?: string;
+  customerConfirmedAt?: string | null;
+  cashHandoverStatus?: string;
 }
 export interface CustomerReceipt {
   receipt: DepositReceipt;
@@ -24,6 +26,7 @@ export interface CustomerReceipt {
 }
 export interface CashItem {
   receiptId: string;
+  receiptCode?: string;
   propertyId: string;
   holdId: string;
   staffId: string;

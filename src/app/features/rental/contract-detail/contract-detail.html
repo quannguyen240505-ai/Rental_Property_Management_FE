@@ -14,10 +14,11 @@
   } @else if (contract(); as item) {
 
   <nav class="workflow-nav" aria-label="Tiến trình hợp đồng">
-    <button type="button" (click)="contractInfo.scrollIntoView()"><span class="step-number">1</span>Tạo hợp đồng</button>
-    <button type="button" (click)="holdDeposit.scrollIntoView()"><span class="step-number">2</span>Áp dụng cọc giữ phòng</button>
-    <button type="button" (click)="topupDeposit.scrollIntoView()"><span class="step-number">3</span>Thu cọc bổ sung</button>
-    <button type="button" (click)="contractActivation.scrollIntoView()"><span class="step-number">4</span>Kích hoạt hợp đồng</button>
+    <button type="button" (click)="contractInfo.scrollIntoView()">Hợp đồng · {{ statusLabel[item.status] }}</button>
+    <button type="button" (click)="holdDeposit.scrollIntoView()">Cọc giữ phòng · {{ !item.holdId ? "Không áp dụng" : appliedHoldReceipts().length ? "Đã áp dụng" : currentDeposit() ? "Chưa ghi nhận áp dụng" : "Chờ tải" }}</button>
+    <button type="button" (click)="topupDeposit.scrollIntoView()">Tiền cọc · {{ !currentDeposit() ? "Chờ tải" : currentDeposit()?.depositRemaining === 0 ? "Đã áp dụng đủ" : "Chưa áp dụng đủ" }}</button>
+    <button type="button" (click)="applicableFeesCard.scrollIntoView()">Phí · {{ item.applicableFeesStatus === "CONFIRMED" ? "Đã xác nhận" : "Chưa xác nhận" }}</button>
+    <button type="button" (click)="contractActivation.scrollIntoView()">Kích hoạt · {{ item.status !== "DRAFT" ? statusLabel[item.status] : activating() ? "Đang xử lý" : activationBlock() ? "Chưa đủ điều kiện" : "Sẵn sàng" }}</button>
   </nav>
 
   <section class="detail-card workflow-card" id="contract-info" #contractInfo>
@@ -91,7 +92,7 @@
         } @else {
           <div class="detail-grid" style="margin-top: 0.75rem;">
             <label class="rp-contract-field" for="draft-edit-start">Ngày bắt đầu (dd/MM/yyyy)
-              <input id="draft-edit-start" type="text" placeholder="01/11/2026"
+              <input id="draft-edit-start" type="text" placeholder="dd/MM/yyyy"
                 [value]="editStartDate()" (input)="editStartDate.set($any($event.target).value)"
                 [disabled]="draftSaving()" />
             </label>
@@ -156,10 +157,13 @@
       </div>
 
       <div class="detail-item remaining" [class.is-funded]="deposit.depositRemaining === 0">
-        <label>Tiền cọc còn thiếu</label>
+        <label>Tiền cọc chưa áp dụng đủ</label>
         <span>{{ money(deposit.depositRemaining) }} VNĐ</span>
       </div>
     </div>
+    @if (deposit.depositRemaining > 0 && item.holdId && !appliedHoldReceipts().length) {
+      <p class="workflow-note">Đối chiếu và áp dụng phiếu cọc giữ phòng đủ điều kiện trước khi quyết định số tiền thu thêm.</p>
+    }
     <div class="deposit-progress">
       <div class="progress-heading">
         <label for="deposit-progress">Tiến độ áp dụng tiền cọc</label>
@@ -280,28 +284,55 @@
       </p>
       <div class="detail-grid" style="margin-top: 0.5rem;">
         <div class="detail-item">
-          <label>Danh sách mã phí</label>
-          <span>{{ item.applicableFees?.length ? item.applicableFees!.join(", ") : "Không có phí phụ thu" }}</span>
+          <label>Khoản phí đã xác nhận</label>
+          <span>
+            @for (code of item.applicableFees ?? []; track code; let last = $last) {
+              {{ feeName(code) }}{{ last ? "" : ", " }}
+            } @empty { Không có phí phụ thu }
+          </span>
         </div>
         @if (item.applicableFeesFingerprint) {
-          <div class="detail-item">
-            <label>Fingerprint</label>
-            <span>{{ item.applicableFeesFingerprint.slice(0, 16) }}…</span>
-          </div>
+          <details>
+            <summary>Thông tin tham chiếu</summary>
+            <p>Mã đối chiếu {{ item.applicableFeesFingerprint }}</p>
+          </details>
         }
       </div>
+      @if (confirmedFeeDetails(); as confirmedFees) {
+        <p>Phiên bản chính sách giá đã xác nhận {{ confirmedFees.policy.version }}</p>
+        @if (confirmedFees.policy.items.length) {
+          <table>
+            <thead><tr><th>Khoản phí</th><th>Đơn giá</th><th>Đơn vị</th></tr></thead>
+            <tbody>
+              @for (fee of confirmedFees.policy.items; track fee.chargeCode) {
+                <tr>
+                  <td>{{ feeName(fee.chargeCode) === fee.chargeCode ? fee.description : feeName(fee.chargeCode) }}</td>
+                  <td>{{ confirmedFeeMoney(fee.unitPrice) }} {{ confirmedFees.currency === "VND" ? "đ" : confirmedFees.currency }}</td>
+                  <td>{{ feeUnit(fee.unit) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      } @else if (item.applicableFees?.length) {
+        <p class="workflow-note">Hợp đồng này được xác nhận trước khi hệ thống lưu đơn giá và phiên bản chính sách giá.</p>
+      }
     } @else if (item.status === "DRAFT" || item.status === "ACTIVE") {
       <p class="workflow-note">
         Chọn các mã phí áp dụng theo chính sách giá của bất động sản tại ngày bắt đầu hợp đồng ({{ item.startDate | rentalDate }}), xem trước đơn giá rồi xác nhận.
       </p>
 
+      <button type="button" class="rp-contract-btn secondary"
+        [disabled]="!canLoadFeePolicy() || feesBusy()" (click)="loadFeePolicy()">
+        {{ feePolicyLoading() ? "Đang tải danh mục…" : "Tải danh mục phí theo chính sách" }}
+      </button>
       <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin: 0.75rem 0;">
-        @for (code of commonFeeCodes; track code) {
+        @for (code of feeChoices(); track code) {
           <label style="display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;">
             <input type="checkbox" [checked]="selectedFeeCodes().includes(code)"
               [disabled]="feesBusy() || draftBusy() || activating()"
               (change)="toggleFeeCode(code)" />
-            <span>{{ code }}</span>
+            <span>{{ feeName(code) }}</span>
           </label>
         }
       </div>
@@ -353,10 +384,10 @@
               <tbody>
                 @for (fee of preview.policy.items; track fee.chargeCode) {
                   <tr style="border-top: 1px solid #e2e8f0;">
-                    <td style="padding: 0.4rem;"><strong>{{ fee.chargeCode }}</strong></td>
+                    <td style="padding: 0.4rem;"><strong>{{ feeName(fee.chargeCode) }}</strong></td>
                     <td style="padding: 0.4rem;">{{ fee.description }}</td>
                     <td style="text-align: right; padding: 0.4rem;">{{ money(fee.unitPrice) }} {{ preview.currency }}</td>
-                    <td style="padding: 0.4rem;">{{ fee.unit }}</td>
+                    <td style="padding: 0.4rem;">{{ feeUnit(fee.unit) }}</td>
                   </tr>
                 }
               </tbody>
@@ -397,7 +428,7 @@
   @if (item.status === "ACTIVE" || item.status === "ENDED") {
   <section class="detail-card workflow-card" id="contract-occupancy" #contractOccupancy>
     <div class="card-header">
-      <h2>Quản lý cư trú (Occupancy)</h2>
+      <h2>Quản lý cư trú</h2>
       <button type="button" class="rp-contract-btn secondary" (click)="loadOccupancy(item.id)"
         [disabled]="occupancyLoading() || occupancySaving() || closingBusy()">Tải lại</button>
     </div>
@@ -408,8 +439,12 @@
         <span>{{ tenantName() || "Đang tải…" }}</span>
       </div>
       <div class="detail-item">
-        <label>Mã tài khoản người thuê chính</label>
-        <span>{{ tenantUserId() || "Chưa có" }}</span>
+        @if (tenantPromotionEnabled && item.status === "ACTIVE" && tenantUserId()) {
+          <a routerLink="/owner/users" [queryParams]="{ accountId: tenantUserId() }">Mở tài khoản để cấp quyền người thuê</a>
+        }
+        @if (tenantUserId()) {
+          <details><summary>Mã tài khoản</summary>{{ tenantUserId() }}</details>
+        }
       </div>
     </div>
 
@@ -420,7 +455,8 @@
         <div class="completed-receipt" style="margin-bottom: 0.5rem;">
           <div>
             <strong>{{ interval.primary ? "Người thuê chính" : "Người ở cùng" }}</strong>
-            <span> · {{ interval.occupantId }}</span>
+            @if (interval.occupantId === tenantUserId() && tenantName()) { <span> · {{ tenantName() }}</span> }
+            <details><summary>Mã người cư trú</summary>{{ interval.occupantId }}</details>
             <div>
               Từ {{ interval.occupiedFrom | rentalDate }}
               @if (interval.occupiedToExclusive) {
@@ -488,8 +524,11 @@
               [disabled]="occupancySaving()" />
           </label>
         </div>
+        @if (occupancyRole() === "primary" && primaryOccupancyOpen()) {
+          <p>Người thuê chính đã có khoảng cư trú đang mở. Hãy kiểm tra khoảng hiện có.</p>
+        }
         <button type="button" class="rp-contract-btn" style="margin-top: 0.75rem;"
-          (click)="recordOccupancy()" [disabled]="occupancySaving()">
+          (click)="recordOccupancy()" [disabled]="occupancySaving() || occupancyLoading() || (occupancyRole() === 'primary' && primaryOccupancyOpen())">
           {{ occupancySaving() ? "Đang ghi nhận…" : "Ghi nhận cư trú" }}
         </button>
       </div>
@@ -497,7 +536,7 @@
 
     <div style="margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid #e2e8f0;">
       <div class="card-header">
-        <h3>Xác nhận dữ liệu cư trú kỳ hóa đơn (Billing Context)</h3>
+        <h3>Xác nhận dữ liệu cư trú kỳ hóa đơn</h3>
         <button type="button" class="rp-contract-btn secondary" (click)="loadBillingPeriods(item.id)"
           [disabled]="periodsLoading() || certifyingPeriod() !== null">Tải lại kỳ</button>
       </div>
@@ -507,8 +546,8 @@
       } @else if (periodsError()) {
         <p class="rp-contract-notice error" role="alert">{{ periodsError() }}</p>
       } @else if (billingPeriods().length) {
-        <label class="rp-contract-field" for="certify-note" style="margin: 0.5rem 0;">Ghi chú xác nhận (tùy chọn)
-          <input id="certify-note" type="text" placeholder="VD: Đã đối chiếu số người ở thực tế"
+        <label class="rp-contract-field" for="certify-note" style="margin: 0.5rem 0;">Ghi chú xác nhận (bắt buộc)
+          <input id="certify-note" type="text" required maxlength="1000" placeholder="VD: Đã đối chiếu số người ở thực tế"
             [value]="certificationNote()" (input)="certificationNote.set($any($event.target).value)"
             [disabled]="certifyingPeriod() !== null" />
         </label>
@@ -521,9 +560,11 @@
             </div>
             @if (period.occupancyCertified) {
               <span class="rp-contract-badge done">Đã xác nhận cư trú</span>
+            } @else if (certificationDateMessage(period); as reason) {
+              <span>{{ reason }}</span>
             } @else {
               <button type="button" class="rp-contract-btn"
-                [disabled]="certifyingPeriod() !== null"
+                [disabled]="certifyingPeriod() !== null || !certificationNote().trim()"
                 (click)="certifyBillingPeriod(period.periodNumber)">
                 {{ certifyingPeriod() === period.periodNumber ? "Đang xác nhận…" : "Xác nhận cư trú kỳ #" + period.periodNumber }}
               </button>
@@ -547,16 +588,18 @@
   <!-- CHECKOUT / TRẢ PHÒNG -->
   @if (item.status === "ACTIVE" && !settlement() && !settlementLoading() && !settlementError()) {
   <div class="contract-actions">
-    <h2>Bàn giao phòng</h2>
+    <h2>Bàn giao khi trả phòng</h2>
+    <p>Chọn Có để tính cả ngày trả trong thời gian sử dụng. Chọn Không để tính đến hết ngày trước đó, trong thời hạn hợp đồng.</p>
 
     <div class="checkout-form">
       <div class="rp-contract-field">
         <label for="checkout-date">Ngày trả phòng</label>
         <input
           id="checkout-date"
-          type="date"
+          type="text"
+          placeholder="dd/MM/yyyy"
+          [disabled]="checkingOut()"
           [value]="checkoutDate()"
-          [min]="item.startDate"
           (input)="checkoutDate.set($any($event.target).value)"
         />
       </div>
@@ -592,8 +635,8 @@
       class="rp-contract-btn"
       [disabled]="
         checkingOut() ||
-        !checkoutDate() ||
-        checkoutDate() < item.startDate ||
+        !checkoutDateIso() ||
+        checkoutDateIso()! < item.startDate ||
         usedRoomOnCheckoutDate() === null
       "
       (click)="checkoutContract()"

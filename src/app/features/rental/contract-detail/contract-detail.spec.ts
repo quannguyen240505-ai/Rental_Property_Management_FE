@@ -193,6 +193,18 @@ describe("ContractDetail", () => {
     expect(component.contract()).toEqual(mockContract);
   });
 
+  it("keeps the latest contract when an earlier GET returns late", () => {
+    const old = new Subject<RentalContract>();
+    rentalService.getContractById.mockReturnValueOnce(old).mockReturnValueOnce(of({ ...mockContract, id: "contract-2" }));
+    component.loadContract("contract-1");
+    component.loadContract("contract-2");
+    old.next(mockContract);
+    old.complete();
+
+    expect(component.contract()?.id).toBe("contract-2");
+    expect(component.loading()).toBe(false);
+  });
+
   it("should load deposit summary", () => {
     component.loadDepositSummary("contract-1");
 
@@ -341,7 +353,7 @@ describe("ContractDetail", () => {
       status: "ACTIVE",
     });
     component.depositSummary.set(mockDeposit);
-    component.checkoutDate.set("2027-12-01");
+    component.checkoutDate.set("01/12/2027");
     component.usedRoomOnCheckoutDate.set(false);
 
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -364,7 +376,7 @@ describe("ContractDetail", () => {
       status: "ACTIVE",
     });
     component.depositSummary.set(mockDeposit);
-    component.checkoutDate.set("2027-12-01");
+    component.checkoutDate.set("01/12/2027");
 
     component.checkoutContract();
 
@@ -373,6 +385,7 @@ describe("ContractDetail", () => {
   });
 
   it("loads an existing checkout handover", () => {
+    component.contract.set({ ...mockContract, status: "ACTIVE" });
     component.loadSettlement("contract-1");
 
     expect(rentalService.getSettlement).toHaveBeenCalledWith("contract-1");
@@ -668,6 +681,98 @@ describe("ContractDetail", () => {
       confirm.mockRestore();
     });
 
+    it("does not substitute a changed price policy for confirmed fees after reload", () => {
+      const persisted: RentalContract = {
+        ...mockContract, applicableFeesStatus: "CONFIRMED", applicableFees: ["ELECTRICITY", "WATER"],
+        applicableFeesVersion: 1, applicableFeesFingerprint: "abc123fingerprint",
+      };
+      rentalService.getContractById.mockReturnValue(of(persisted));
+      component.loadContract(persisted.id);
+      expect(rentalService.previewApplicableFees).not.toHaveBeenCalled();
+
+      const previewWithNewPrices = {
+        contractId: persisted.id,
+        propertyId: "property-1",
+        effectiveDate: persisted.startDate,
+        currency: "VND",
+        applicableFees: ["ELECTRICITY", "WATER"],
+        applicableFeesVersion: 1,
+        applicableFeesFingerprint: "abc123fingerprint",
+        policy: {
+          policyId: "later-policy", version: 8, effectiveFrom: persisted.startDate, effectiveTo: null, changeReason: null,
+          items: [{ chargeCode: "ELECTRICITY", lineType: "ELECTRICITY", description: "Điện", unit: "KWH", unitPrice: 5600 }],
+        },
+      };
+      component.feesPreview.set(previewWithNewPrices);
+      expect(component.contract()?.applicableFees).toEqual(["ELECTRICITY", "WATER"]);
+      expect(component.confirmedFeeDetails()).toBeNull();
+    });
+
+    it("restores confirmed prices from the contract GET even when the preview has a later price", () => {
+      const saved: RentalContract = {
+        ...mockContract,
+        applicableFeesStatus: "CONFIRMED",
+        applicableFees: ["ELECTRICITY"],
+        applicableFeesVersion: 1,
+        applicableFeesFingerprint: "saved",
+        applicableFeesPricingSnapshot: {
+          propertyId: "property-1",
+          currency: "VND",
+          policy: {
+            policyId: "original-policy", version: 2, effectiveFrom: mockContract.startDate,
+            effectiveTo: null, changeReason: null,
+            items: [{ chargeCode: "ELECTRICITY", lineType: "ELECTRICITY", description: "Điện", unit: "KWH", unitPrice: "9223372036854775807" }],
+          },
+        },
+      };
+      const later = {
+        contractId: saved.id,
+        propertyId: "property-1",
+        effectiveDate: saved.startDate,
+        currency: "VND",
+        applicableFees: ["ELECTRICITY"],
+        applicableFeesVersion: 1,
+        applicableFeesFingerprint: "saved",
+        policy: {
+          policyId: "later-policy", version: 8, effectiveFrom: saved.startDate,
+          effectiveTo: null, changeReason: null,
+          items: [{ chargeCode: "ELECTRICITY", lineType: "ELECTRICITY", description: "Điện", unit: "KWH", unitPrice: 5600 }],
+        },
+      };
+      component.feesPreview.set(later);
+      rentalService.getContractById.mockReturnValue(of(saved));
+      component.loadContract(saved.id);
+      component.feesPreview.set(later);
+
+      expect(component.confirmedFeeDetails()?.policy.policyId).toBe("original-policy");
+      expect(component.confirmedFeeDetails()?.policy.version).toBe(2);
+      const fee = component.confirmedFeeDetails()!.policy.items[0];
+      expect(component.feeName(fee.chargeCode)).toBe("Điện");
+      expect(component.feeUnit(fee.unit)).toBe("kWh");
+      expect(component.confirmedFeeMoney(fee.unitPrice)).toBe("9.223.372.036.854.775.807");
+      expect(rentalService.previewApplicableFees).not.toHaveBeenCalled();
+    });
+
+    it("reconciles a timed-out fee confirmation by reading the contract before another write", () => {
+      component.contract.set({ ...mockContract, applicableFeesStatus: "UNSPECIFIED" });
+      component.previewApplicableFees();
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      rentalService.confirmApplicableFees.mockReturnValue(throwError(() => ({ status: 503 })));
+      const persisted = new Subject<RentalContract>();
+      rentalService.getContractById.mockReturnValue(persisted);
+      component.confirmApplicableFees();
+      component.confirmApplicableFees();
+
+      expect(rentalService.confirmApplicableFees).toHaveBeenCalledTimes(1);
+      expect(rentalService.getContractById).toHaveBeenCalledWith("contract-1");
+      expect(component.feesPreview()).toBeNull();
+      persisted.next({ ...mockContract, applicableFeesStatus: "CONFIRMED", applicableFees: ["ELECTRICITY", "WATER"] });
+      persisted.complete();
+      expect(component.contract()?.applicableFeesStatus).toBe("CONFIRMED");
+      expect(component.confirmedFeeDetails()).toBeNull();
+      vi.restoreAllMocks();
+    });
+
     it("clears stale preview when pricing policy changes before confirm (409 PRICING_PREVIEW_CHANGED)", () => {
       component.contract.set({ ...mockContract, applicableFeesStatus: "UNSPECIFIED" });
       component.previewApplicableFees();
@@ -725,6 +830,12 @@ describe("ContractDetail", () => {
 
     it("certifies an eligible billing period and surfaces backend error if ineligible", () => {
       component.contract.set({ ...mockContract, status: "ACTIVE" });
+      const periods = [1, 2].map(periodNumber => ({
+        contractId: "contract-1", periodNumber, periodStart: "2027-01-01",
+        periodEndExclusive: "2027-02-01", rentAmount: 10000, termsVersion: 1, occupancyCertified: false,
+      }));
+      rentalService.getBillingPeriods.mockReturnValue(of(periods));
+      component.billingPeriods.set(periods);
       component.certificationNote.set("Đã xác minh thực tế");
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 
@@ -739,6 +850,12 @@ describe("ContractDetail", () => {
       rentalService.certifyBillingContext.mockReturnValue(
         throwError(() => ({ status: 409, error: { message: "Billing period has not ended yet" } })),
       );
+      component.certificationNote.set("Đã xác minh thực tế");
+      component.billingPeriods.set([periods[0], { ...periods[1], certificationDateBlock: "PERIOD_NOT_ENDED" }]);
+      component.certifyBillingPeriod(2);
+      expect(rentalService.certifyBillingContext).toHaveBeenCalledTimes(1);
+
+      component.billingPeriods.set(periods);
       component.certifyBillingPeriod(2);
       expect(component.certifyError()).toContain("Billing period has not ended yet");
       confirm.mockRestore();

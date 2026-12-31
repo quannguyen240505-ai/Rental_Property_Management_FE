@@ -122,7 +122,7 @@
                 <option value="">Chọn công tơ</option>
                 @for (meter of data.meters; track meter.id) {
                   <option [value]="meter.id">
-                    {{ labels[meter.utilityType] }} · {{ meter.serialNumber }}
+                    {{ labels[meter.utilityType] }} · {{ meter.serialNumber }}{{ isCurrentMeter(meter.id) ? "" : " (đã thay thế)" }}
                   </option>
                 }
               </select>
@@ -145,6 +145,13 @@
               />
               Thay công tơ
             </label>
+          }
+          @if (previousReading(); as previous) {
+            <p>Chỉ số trước đó {{ previous.value | number: "1.0-3" }} ·
+              {{ previous.measuredAt | date: "dd/MM/yyyy HH:mm" : "+0700" }} · {{ labels[previous.status] }}</p>
+          }
+          @if (measurementBlock(); as block) {
+            <p class="error" role="status">{{ block }}</p>
           }
           <label
             >{{
@@ -213,7 +220,7 @@
             <button
               type="submit"
               class="primary"
-              [disabled]="readingForm.invalid || !image"
+              [disabled]="readingForm.invalid || !image || !!measurementBlock()"
             >
               Lưu chỉ số
             </button>

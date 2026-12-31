@@ -119,6 +119,7 @@ describe("Deposit receipt linked workflow", () => {
     held: HoldCollectionEligibility = active,
     rows: DepositReceipt[] = [],
     reason: ApprovalReason | null = "RECEIPT_NOT_FOUND",
+    scopedCustomer = customer,
   ) {
     lookup(held.holdId).flush(rows);
     http.expectOne(eligibilityUrl(held.holdId)).flush(held);
@@ -126,12 +127,17 @@ describe("Deposit receipt linked workflow", () => {
     http
       .expectOne(`/api/rooms/${room}`)
       .flush({ id: room, propertyId: property, title: "Studio có ban công", code: "A101" });
+    if (role() === "STAFF") {
+      http.expectOne("/api/room-holds/" + held.holdId).flush({
+        id: held.holdId, roomId: room, propertyId: property, customerId: scopedCustomer, customerName: "Nguyễn Minh Anh",
+      });
+    }
     if (role() === "OWNER" && held.holdStatus === "PENDING_VERIFICATION" && reason &&
         rows.every((row) => row.holdId === held.holdId)) {
       readiness(reason, held);
     }
     if (role() === "OWNER" && held.holdStatus === "PENDING_VERIFICATION" &&
-        rows.some((row) => row.id === receiptId && row.holdId === held.holdId &&
+        rows.some((row) => row.customerConfirmedAt === undefined && row.id === receiptId && row.holdId === held.holdId &&
           row.status === "OWNER_VERIFIED" && row.paymentMethod === "CASH")) {
       http.expectOne(auditUrl).flush(reason === "ELIGIBLE" ? [confirmation] : []);
     }
@@ -173,6 +179,34 @@ describe("Deposit receipt linked workflow", () => {
     expect(component.displayedReceiptStatus()).toBe("CUSTOMER_CONFIRMED");
     expect(component.progress()[2].state).toBe("done");
     noWrites();
+  });
+
+  it("shows STAFF confirmation after owner verification using the receipt response", () => {
+    role.set("STAFF");
+    mount();
+    loaded(active, [{ ...verifiedReceipt, customerConfirmedAt: confirmation.changedAt, cashHandoverStatus: "RECEIVED" }]);
+    expect(component.progress()[2].state).toBe("done");
+    expect(fixture.nativeElement.textContent).toContain("Đã đối soát");
+    expect(fixture.nativeElement.textContent).toContain("Nguyễn Minh Anh");
+    http.expectNone(auditUrl);
+  });
+
+  it("does not infer confirmation from owner verification when the saved timestamp is null", () => {
+    role.set("STAFF");
+    mount();
+    loaded(active, [{ ...verifiedReceipt, customerConfirmedAt: null }]);
+    expect(component.progress()[2].detail).toBe("Chờ khách xác nhận");
+    expect(component.progress()[2].state).not.toBe("done");
+    http.expectNone(auditUrl);
+  });
+
+  it("does not render a name from a hold response with a different customer", () => {
+    role.set("STAFF");
+    mount();
+    loaded(active, [], null, second);
+    expect(fixture.nativeElement.textContent).toContain("Khách giữ phòng");
+    expect(fixture.nativeElement.textContent).not.toContain("Nguyễn Minh Anh");
+    http.expectNone("/api/users");
   });
 
   it("does not tell the customer to confirm a closed hold", () => {
@@ -225,7 +259,8 @@ describe("Deposit receipt linked workflow", () => {
     component.approveHold();
     http.expectNone(rentalUrl);
     noWrites();
-    expect(fixture.nativeElement.textContent).not.toContain("Nguyễn Minh Anh");
+    expect(fixture.nativeElement.textContent).toContain("Nguyễn Minh Anh");
+    http.expectNone("/api/users");
   });
 
   it("rejects expired links while preserving the correct receipt and translated status", () => {

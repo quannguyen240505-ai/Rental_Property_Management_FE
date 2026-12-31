@@ -96,6 +96,7 @@ export class RoomMetersComponent {
   }
 
   registerMeter() {
+    if (!this.owner() || this.busy()) return;
     this.save(
       this.api.registerRoomMeter({
         ...this.room,
@@ -114,13 +115,24 @@ export class RoomMetersComponent {
     const isReplacement =
       this.replacement || !!this.correction?.replacementMeterId;
     if (isReplacement && this.replacementInitialValue === null) return;
+    if (this.correction && !this.owner()) return;
+    const measuredAt = this.correction?.measuredAt ?? this.measurementInstant();
+    if (!measuredAt || !this.meterId || !this.validIndex(this.value) ||
+        (isReplacement && !this.validIndex(this.replacementInitialValue))) {
+      this.error.set("Kiểm tra thời điểm đo, công tơ và chỉ số (tối đa 3 chữ số thập phân).");
+      return;
+    }
+    const block = this.measurementBlock();
+    if (block) {
+      this.error.set(block);
+      return;
+    }
     this.save(
       this.api.recordRentalMeterReading(
         {
           ...this.room,
           meterId: this.meterId,
-          measuredAt:
-            this.correction?.measuredAt ?? this.vietnamInstant(this.measuredAt),
+          measuredAt,
           value: this.value,
           replacementSerialNumber: this.replacement
             ? this.replacementSerialNumber
@@ -138,6 +150,7 @@ export class RoomMetersComponent {
   }
 
   correct(reading: RentalMeterReading) {
+    if (!this.owner() || this.busy()) return;
     this.resetReading();
     this.correction = reading;
     this.meterId = reading.meterId;
@@ -146,6 +159,7 @@ export class RoomMetersComponent {
   }
 
   decide(reading: RentalMeterReading, action: "VERIFY" | "DISPUTE") {
+    if (!this.owner() || this.busy()) return;
     this.save(
       this.api.decideRentalMeterReading(
         this.room,
@@ -202,6 +216,43 @@ export class RoomMetersComponent {
     );
   }
 
+  previousReading(): RentalMeterReading | undefined {
+    const measuredAt = this.correction?.measuredAt ?? this.measurementInstant();
+    if (!this.meterId) return undefined;
+    if (!measuredAt) return this.latestCurrentReading(this.meterId);
+    return this.history()?.readings.find((reading) => reading.current && reading.meterId === this.meterId &&
+      Date.parse(reading.measuredAt) < Date.parse(measuredAt));
+  }
+
+  measurementBlock(): string {
+    const data = this.history();
+    const measuredAt = this.measurementInstant();
+    if (!data || !measuredAt || !this.meterId || this.correction) return "";
+    const meter = data.meters.find((row) => row.id === this.meterId);
+    if (!meter) return "Không tìm thấy công tơ đã chọn.";
+    const measured = Date.parse(measuredAt);
+    if (measured > Date.now()) return "Thời điểm đo phải là thời điểm đã qua hoặc hiện tại.";
+    if (data.readings.some((row) => row.current && row.meterId === meter.id && Date.parse(row.measuredAt) === measured))
+      return "Đã có chỉ số tại thời điểm đo này. Chủ trọ có thể hiệu chỉnh nếu cần.";
+    const installed = Date.parse(meter.installedAt);
+    const replacements = data.meters.filter((row) => row.id !== meter.id && row.utilityType === meter.utilityType);
+    if (measured < installed || replacements.some((row) => {
+      const change = Date.parse(row.installedAt);
+      return (change > installed && change <= measured) || (change < installed && measured === installed);
+    })) return "Công tơ không hoạt động tại thời điểm đo.";
+    if (this.replacement && !this.isCurrentMeter(meter.id)) return "Chỉ được thay công tơ đang sử dụng.";
+    return "";
+  }
+
+  private validIndex(value: number | null): boolean {
+    return value !== null && value >= 0 && value <= 999999999.999 && /^\d+(\.\d{1,3})?$/.test(String(value));
+  }
+
+  private measurementInstant(): string | null {
+    const instant = Date.parse(this.measuredAt + "+07:00");
+    return Number.isFinite(instant) ? new Date(instant).toISOString() : null;
+  }
+
   private vietnamInstant(value: string) {
     return new Date(value + "+07:00").toISOString();
   }
@@ -212,7 +263,7 @@ export class RoomMetersComponent {
       request.pipe(
         switchMap(() => {
           onSaved();
-          this.message.set("Đã lưu. Đang tải lại dữ liệu công tơ.");
+          this.message.set("Đã lưu thay đổi.");
           return this.api.roomMeters(this.room);
         }),
       ),
@@ -235,6 +286,10 @@ export class RoomMetersComponent {
         },
         error: (error: HttpErrorResponse) => {
           if ([401, 403, 404].includes(error.status)) this.history.set(null);
+          if (this.message()) {
+            this.message.set("Đã lưu thay đổi. Tải lại công tơ để xem dữ liệu mới.");
+            this.history.set(null);
+          }
           const detail = error.error?.message ?? error.error?.detail;
           const messages: Record<string, string> = {
             READING_ALREADY_RECORDED:

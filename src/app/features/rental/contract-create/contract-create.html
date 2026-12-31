@@ -58,8 +58,14 @@
       @if (!tenantsLoaded()) {
         <button class="secondary-btn" type="button" (click)="loadTenants()">Tải lại hồ sơ người thuê</button>
       }
-      <details class="form-field profile-details">
-        <summary>Khách hàng chưa có hồ sơ người thuê?</summary>
+      <div class="form-field profile-details">
+        <button class="secondary-btn" type="button" [attr.aria-expanded]="profileFormOpen()"
+          [disabled]="creatingTenant()" (click)="profileFormOpen.set(!profileFormOpen())">
+          {{ profileFormOpen() ? "Thu gọn tạo hồ sơ" : "Tạo hồ sơ người thuê" }}
+        </button>
+        @if (profileHint()) { <p>{{ profileHint() }}</p> }
+        @if (profileSuccess()) { <p role="status">{{ profileSuccess() }}</p> }
+        @if (profileFormOpen()) {
         <label
           >Tài khoản khách hàng<select name="user" [ngModel]="selectedUser" (ngModelChange)="selectUser($event)">
             <option value="">Chọn tài khoản</option>
@@ -78,7 +84,8 @@
         >
           Tạo hồ sơ từ tài khoản
         </button>
-      </details>
+        }
+      </div>
       @if(selectionError()){
       <p role="alert" class="error-message">{{selectionError()}}</p>
       }

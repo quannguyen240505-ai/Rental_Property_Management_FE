@@ -297,7 +297,7 @@ export class BillingComponent {
         (n) => Number.isSafeInteger(n) && n >= 0,
       )
     )
-      return this.fail("Nhập đủ UUID và kỳ hóa đơn.");
+      return this.fail("Chọn khu trọ, phòng, kỳ ghi và nhập chỉ số nguyên không âm.");
     if (m.currentReading < m.previousReading)
       return this.fail(
         "Chỉ số mới không được nhỏ hơn chỉ số cũ. Nếu thay công tơ, hãy nhập chỉ số theo quy định thay công tơ.",
@@ -353,7 +353,7 @@ export class BillingComponent {
       !this.validId(this.meter.roomId) ||
       !PERIOD.test(this.meter.billingPeriod)
     )
-      return this.fail("Nhập UUID phòng và kỳ hợp lệ.");
+      return this.fail("Chọn phòng và kỳ ghi chỉ số hợp lệ.");
     this.readings.set([]);
     this.queried.set(false);
     this.run(

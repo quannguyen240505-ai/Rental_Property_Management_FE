@@ -11,6 +11,7 @@ export interface Viewing {
   roomId: string;
   propertyId: string;
   customerId: string;
+  customerName?: string;
   staffId: string | null;
   status: ViewingStatus;
   startAt: string;
