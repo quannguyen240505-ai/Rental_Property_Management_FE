@@ -66,7 +66,7 @@ interface PropertyOption { id: string; name: string; }
         </div>
       </section>
       <section class="filters" aria-label="Tìm kiếm phòng trọ">
-        <label class="search">Tìm kiếm<input type="search" placeholder="Tên phòng, mã phòng hoặc tiện nghi..." [value]="keyword()" (input)="changeQuery($any($event.target).value)"></label>
+        <label class="search">Tìm kiếm<input type="search" placeholder="Ví dụ: phòng có máy lạnh, dưới 2 triệu" [value]="keyword()" (input)="changeQuery($any($event.target).value)"></label>
         <label>Khu trọ<select aria-label="Lọc khu trọ" [value]="propertyFilter()" (change)="changeFilter('propertyFilter', $any($event.target).value)">
           <option value="all">Tất cả khu trọ</option>@for(property of propertyOptions();track property.id){<option [value]="property.id">{{property.name}}</option>}
         </select></label>
@@ -122,7 +122,7 @@ interface PropertyOption { id: string; name: string; }
 
                 </div>
               </article>
-            } @empty { <div class="message">Không tìm thấy phòng phù hợp. Hãy thử thay đổi bộ lọc.</div> }
+            } @empty { <div class="message">Không tìm thấy phòng phù hợp với yêu cầu của bạn.</div> }
           </div>
           @if (result(); as found) {
             @if (found.totalPages > 1 || found.page > 0) {

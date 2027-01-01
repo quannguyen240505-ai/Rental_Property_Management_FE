@@ -171,7 +171,7 @@ describe('PublicRoomsComponent', () => {
     query.flush({ items: [], page: 0, size: 12, totalElements: 0, totalPages: 0,
       searchMode: 'KEYWORD', reranked: false });
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.message').textContent).toContain('Không tìm thấy');
+    expect(fixture.nativeElement.querySelector('.message').textContent).toContain('Không tìm thấy phòng phù hợp với yêu cầu của bạn.');
   });
 
   it('prefers persisted cover and loads the matching full gallery only on detail',()=>{
